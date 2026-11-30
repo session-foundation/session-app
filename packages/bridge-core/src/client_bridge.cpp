@@ -68,6 +68,9 @@ namespace {
     constexpr std::string_view CLIENT_CLOSED_MESSAGE =
             "the client is closed while the app is in the background";
 
+    /// A media fetch's answer when a close for the background destroyed the Client first.
+    Media closed_media() { return Media{std::string{CLIENT_CLOSED_MESSAGE}, {}, {}}; }
+
     /// libsession reports "no such thing" as an empty optional rather than an error, and the two
     /// mean different things to a caller. Said once here so every command spells it the same way.
     std::string not_found(std::string_view what, const std::string& id) {
@@ -461,6 +464,62 @@ struct ClientBridge::Impl {
     /// ever.
     std::mutex unanswered_m;
     std::unordered_set<double> unanswered;
+
+    /// Media fetches handed to the Client and not answered yet, each as a way to fail it. Not
+    /// requests, so `unanswered` misses them, and destroying the Client drops the work that would
+    /// have answered them without calling it. Shared, because a staged thumbnail can be answered
+    /// from its decoder after the Impl is gone.
+    struct UnansweredMedia {
+        std::mutex m;
+        uint64_t next = 0;
+        std::unordered_map<uint64_t, std::function<void()>> fail;
+    };
+    std::shared_ptr<UnansweredMedia> unanswered_media = std::make_shared<UnansweredMedia>();
+
+    /// `cb`, called once: with the Client's answer, or with `closed` by a close for the background
+    /// that destroyed the Client before it answered.
+    template <typename Answer>
+    std::function<void(Answer)> answered_once(std::function<void(Answer)> cb, Answer closed) {
+        struct Slot {
+            std::mutex m;
+            std::function<void(Answer)> cb;
+            std::function<void(Answer)> take() {
+                std::lock_guard l{m};
+                return std::exchange(cb, nullptr);
+            }
+        };
+        auto slot = std::make_shared<Slot>();
+        slot->cb = std::move(cb);
+        auto media = unanswered_media;
+        uint64_t key;
+        {
+            std::lock_guard l{media->m};
+            key = media->next++;
+            media->fail.emplace(key, [slot, closed = std::move(closed)]() mutable {
+                if (auto cb = slot->take())
+                    cb(std::move(closed));
+            });
+        }
+        return [media, key, slot](Answer answer) {
+            {
+                std::lock_guard l{media->m};
+                media->fail.erase(key);
+            }
+            if (auto cb = slot->take())
+                cb(std::move(answer));
+        };
+    }
+
+    /// Fails every media fetch still waiting, once the Client that would have answered is gone.
+    void fail_unanswered_media() {
+        std::unordered_map<uint64_t, std::function<void()>> cut_off;
+        {
+            std::lock_guard l{unanswered_media->m};
+            cut_off = std::exchange(unanswered_media->fail, {});
+        }
+        for (auto& [key, fail] : cut_off)
+            fail();
+    }
     /// What a destroy for the background is waiting on, shared with its watchdog: whether it is
     /// done, and whether its SQL was interrupted, at the deadline or because the app came back.
     struct CloseWatch {
@@ -1223,6 +1282,7 @@ struct ClientBridge::Impl {
         cut_off.erase(id);
         for (auto request : cut_off)
             fail(request, CLIENT_CLOSED_MESSAGE, std::string{CLIENT_CLOSED});
+        fail_unanswered_media();
         respond(id, ClientClosedResult{true, waited_ms, close_ms, busy, interrupted, for_reopen});
         // Not while the bridge itself is closing, which sets `close_cancelled` to end this.
         if (reopen && close_cancelled) {
@@ -1931,7 +1991,7 @@ void ClientBridge::fetch_media(double message_id, double index, MediaHandler cb)
         }
     };
     auto join = std::make_shared<Join>();
-    join->cb = std::move(cb);
+    join->cb = _impl->answered_once<Media>(std::move(cb), closed_media());
 
     try {
         join->id = whole<int64_t>(message_id, "media.messageId");
@@ -1972,6 +2032,9 @@ void ClientBridge::fetch_thumbhash(double message_id, double index, ThumbhashHan
         cb(Thumbhash{"the bridge is closed", 0, 0, {}});
         return;
     }
+
+    cb = _impl->answered_once<Thumbhash>(
+            std::move(cb), Thumbhash{std::string{CLIENT_CLOSED_MESSAGE}, 0, 0, {}});
 
     try {
         const int64_t id = whole<int64_t>(message_id, "thumbhash.messageId");
@@ -2028,6 +2091,8 @@ void ClientBridge::fetch_thumbnail(double message_id, double index, MediaHandler
         return;
     }
 
+    cb = _impl->answered_once<Media>(std::move(cb), closed_media());
+
     try {
         const int64_t id = whole<int64_t>(message_id, "thumbnail.messageId");
         const auto at = whole<size_t>(index, "thumbnail.index");
@@ -2063,6 +2128,8 @@ void ClientBridge::fetch_rendition(double message_id, double index, MediaHandler
         cb(Media{"the bridge is closed", {}, {}});
         return;
     }
+
+    cb = _impl->answered_once<Media>(std::move(cb), closed_media());
 
     try {
         const int64_t id = whole<int64_t>(message_id, "rendition.messageId");
@@ -2112,18 +2179,27 @@ std::function<void()> ClientBridge::fetch_staged_thumbnail(std::string path, Med
 
     // The edge libsession will make this file's thumbnail at once it is sent, so the tile and the
     // message it becomes draw the same picture.
-    _impl->client->thumbnail_edge([staged = _impl->staged,
-                                   deferred,
-                                   path = std::move(path),
-                                   cb = std::move(cb)](session::Expected<uint32_t> edge) mutable {
-        if (!edge) {
-            cb(Media{std::string{edge.error().message}, {}, {}});
-            return;
-        }
-        deferred.make(
-                [&] { return staged->request(std::move(path), *edge, std::move(cb)); },
-                [&] { cb(Media{"cancelled", {}, {}}); });
-    });
+    // Only the edge waits on the Client, so only it is failed by a close that destroys the Client;
+    // the decode after it goes on without one. No edge here means the Client went first.
+    using Edge = std::optional<session::Expected<uint32_t>>;
+    auto on_edge = _impl->answered_once<Edge>(
+            [staged = _impl->staged, deferred, path = std::move(path), cb = std::move(cb)](
+                    Edge edge) mutable {
+                if (!edge) {
+                    cb(Media{std::string{CLIENT_CLOSED_MESSAGE}, {}, {}});
+                    return;
+                }
+                if (!*edge) {
+                    cb(Media{std::string{edge->error().message}, {}, {}});
+                    return;
+                }
+                deferred.make(
+                        [&] { return staged->request(std::move(path), **edge, std::move(cb)); },
+                        [&] { cb(Media{"cancelled", {}, {}}); });
+            },
+            Edge{});
+    _impl->client->thumbnail_edge(
+            [on_edge](session::Expected<uint32_t> edge) { on_edge(Edge{std::move(edge)}); });
 
     return deferred.canceller();
 }
