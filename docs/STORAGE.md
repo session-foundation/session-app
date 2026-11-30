@@ -39,6 +39,11 @@ interrupted and rolled back if that is still not done 15 s in. It builds the Cli
 app comes back. A send the close did not wait out shows as interrupted. Android keeps the database
 open: it has no such rule. `apps/mobile/src/backgroundClose.ts` has the details.
 
+When Android kills the process, it is never clean, but nothing is lost silently. SQLite's WAL drops
+any transaction not committed when the database is next opened. libsession's startup recovery marks
+a send left pending or sending as interrupted, and an attachment upload as failed, so each shows as
+one to retry. The receive cursor only moves past messages that were stored, so none is skipped.
+
 A new file inherits its directory's class. A **moved or copied** file does not: since iOS 26 it
 keeps the class of the directory it was first written in, and the temporary directory, where such
 files usually start, defaults to `complete`, which a locked phone cannot open. Legacy hit this with

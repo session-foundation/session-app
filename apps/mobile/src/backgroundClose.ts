@@ -39,8 +39,10 @@ export interface BackgroundCloseDeps {
  * still running when the app came back. Nothing in libsession should run that long, so that one is
  * a bug to find, and the app has rolled it back to be usable again.
  *
- * **No thirteen words in a row**: the log writer redacts that as the shape of a recovery phrase, so
- * a long sentence reaches the file as `<13 words>`. A number or a colon breaks the run.
+ * **No thirteen plain words in a row.** Before a line reaches the log file, the sweep replaces any
+ * run of 13 or more plain words with `<13 words>`, because that is the shape of a recovery phrase
+ * (`WORD_RUN` in `packages/logging/src/sweep.ts`). A long English sentence would be redacted the
+ * same way, so each message here keeps a number or a colon close enough to break the run.
  */
 function report(result: ClientClosed): { level: 'info' | 'error' | 'critical'; message: string } {
   if (!result.closed)
