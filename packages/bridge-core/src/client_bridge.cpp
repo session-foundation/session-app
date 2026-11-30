@@ -651,6 +651,19 @@ struct ClientBridge::Impl {
         });
     }
 
+    /// Reports a badge of none, as a device with no account has: the unread messages it counted
+    /// went with the database. On the arrival worker, as a refresh is, since `m` is taken before
+    /// `client_lock` and a discard holds that.
+    void queue_badge_reset() {
+        arrival_worker.post([state = arrival] {
+            std::lock_guard guard{state->m};
+            if (!state->impl || state->badge == 0)
+                return;
+            state->badge = 0;
+            state->impl->event(BadgeSessionEvent{0});
+        });
+    }
+
     explicit Impl(Sink s, InitOptions o) : sink{std::move(s)}, options{std::move(o)} {
         arrival->you = options.notification_you;
     }
@@ -1200,6 +1213,7 @@ struct ClientBridge::Impl {
         open_failure.clear();
         if (options.on_database_replaced)
             options.on_database_replaced();
+        queue_badge_reset();
     }
 
     void handle(double id, const DiscardAccountCommand&) {

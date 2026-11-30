@@ -1033,6 +1033,28 @@ export function runSessionClientContract(
       seen.stop()
     })
 
+    it('forgets the notification settings and the badge with a discarded account', async () => {
+      const { client, receive } = await harness.receivesMessages()
+      await client.setNotificationContent('none')
+      await client.setNotificationSound('bamboo')
+      const seen = collect(client)
+      const badges = () => seen.events.flatMap((e) => (e.type === 'badge' ? [e.count] : []))
+      await receive({ body: 'left unread', timestamp: Date.now() })
+      await eventually(() => badges().at(-1) === 1)
+
+      await client.discardAccount()
+      // Reported at once, so the app's icon clears before another account exists.
+      await eventually(() => badges().at(-1) === 0)
+      expect(badges().at(-1)).toBe(0)
+      seen.stop()
+
+      // The settings are the account's, so there is none to read until another is made: by the
+      // discard itself where the client does not defer its account.
+      if (!(await client.getAccountInfo()).haveAccount) await client.createAccount()
+      expect(await client.getNotificationContent()).toBe('nameAndContent')
+      expect(await client.getNotificationSound()).toBe('note')
+    })
+
     it('names no one and says nothing when the content setting hides both', async () => {
       const { client, receive } = await harness.receivesMessages()
       await client.setNotificationContent('none')
