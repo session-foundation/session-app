@@ -213,6 +213,7 @@ describe('screen copy', () => {
       'deliveryUnavailableDeviceHuawei',
       'deliveryUnavailableDevice',
       'deliveryUnavailableNetwork',
+      'deliveryChosenUnavailable',
       'deliveryAlwaysConnected',
       'deliveryAlwaysConnectedDescription',
       'deliveryPeriodic',
