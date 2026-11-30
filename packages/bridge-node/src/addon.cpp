@@ -3,6 +3,7 @@
 #include <session_bridge/decode_plan.hpp>
 #include <session_bridge/gen/napi.hpp>
 #include <session_bridge/media_url.hpp>
+#include <session_bridge/notification_text.hpp>
 #include <session_bridge/utf8_path.hpp>
 
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -487,9 +489,66 @@ Napi::Value PlanDecode(const Napi::CallbackInfo& info) {
     return result;
 }
 
+/// A string property, or nullopt where it is absent or undefined.
+std::optional<std::string> optional_string(const Napi::Object& from, const char* key) {
+    auto value = from.Get(key);
+    if (value.IsUndefined() || value.IsNull())
+        return std::nullopt;
+    return value.As<Napi::String>().Utf8Value();
+}
+
+/// `notificationText({ kind, sender?, body?, attachments, words }) -> { title, body }`, the shim's
+/// rules, which the phones' notifications are written by. Desktop writes its own in TypeScript;
+/// this holds the two to the same vectors.
+Napi::Value NotificationText(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsObject())
+        throw Napi::TypeError::New(env, "notificationText(notification)");
+    auto n = info[0].As<Napi::Object>();
+    auto w = n.Get("words").As<Napi::Object>();
+    session_bridge::NotificationWords words{
+            w.Get("appName").As<Napi::String>().Utf8Value(),
+            w.Get("generic").As<Napi::String>().Utf8Value(),
+            w.Get("request").As<Napi::String>().Utf8Value(),
+            w.Get("attachments").As<Napi::String>().Utf8Value(),
+            optional_string(w, "attachment")};
+    auto text = session_bridge::notification_text(
+            n.Get("kind").As<Napi::String>().Utf8Value(),
+            optional_string(n, "sender"),
+            optional_string(n, "body"),
+            n.Get("attachments").As<Napi::Number>().Int32Value(),
+            words);
+    Napi::Object result = Napi::Object::New(env);
+    result.Set("title", text.title);
+    result.Set("body", text.body);
+    return result;
+}
+
+/// `catalogueCode(language, region, script, codes) -> string | null`, the shim's matching.
+Napi::Value CatalogueCode(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 4 || !info[0].IsString() || !info[1].IsString() || !info[2].IsString() ||
+        !info[3].IsArray())
+        throw Napi::TypeError::New(env, "catalogueCode(language, region, script, codes)");
+    auto list = info[3].As<Napi::Array>();
+    std::vector<std::string> codes;
+    for (uint32_t i = 0; i < list.Length(); ++i)
+        codes.push_back(list.Get(i).As<Napi::String>().Utf8Value());
+    auto code = session_bridge::catalogue_code(
+            info[0].As<Napi::String>().Utf8Value(),
+            info[1].As<Napi::String>().Utf8Value(),
+            info[2].As<Napi::String>().Utf8Value(),
+            codes);
+    if (!code)
+        return env.Null();
+    return Napi::String::New(env, *code);
+}
+
 }  // namespace
 
 static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
+    exports.Set("notificationText", Napi::Function::New<NotificationText>(env, "notificationText"));
+    exports.Set("catalogueCode", Napi::Function::New<CatalogueCode>(env, "catalogueCode"));
     exports.Set("parseMediaUrl", Napi::Function::New<ParseMediaUrl>(env, "parseMediaUrl"));
     exports.Set(
             "servableContentType",

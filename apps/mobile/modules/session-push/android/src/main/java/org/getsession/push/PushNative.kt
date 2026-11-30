@@ -38,6 +38,33 @@ internal object PushNative {
       keyHex: String?,
       netid: String,
   ): ActionOutcome
+
+  /**
+   * What a notification says, by the bridge's rules (`session_bridge::notification_text`), which
+   * the extension and the app's own on iOS follow too: its title, then its body. [kind] is
+   * `message`, `request` or anything else.
+   */
+  @JvmStatic
+  external fun text(
+      kind: String,
+      sender: String?,
+      body: String?,
+      attachments: Int,
+      appName: String,
+      generic: String,
+      request: String,
+      attachmentsWord: String,
+      attachmentWord: String?,
+  ): Array<String>
+
+  /** The catalogue's code for a device language among [codes], or null where it has none. */
+  @JvmStatic
+  external fun catalogueCode(
+      language: String,
+      region: String,
+      script: String,
+      codes: Array<String>,
+  ): String?
 }
 
 /** What a notification's action came to, as `session_bridge::ActionResult` says it. */

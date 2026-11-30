@@ -13,8 +13,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "PushTarget.hpp"
+
+#include <session_bridge/notification_text.hpp>
 
 namespace push = session::push;
 
@@ -237,4 +240,49 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_getsession_push_PushNative_act(
     }
     log_line("action: " + result->why);
     return action_outcome(env, *result);
+}
+
+/// What a notification says (`session_bridge::notification_text`): its title, then its body.
+extern "C" JNIEXPORT jobjectArray JNICALL Java_org_getsession_push_PushNative_text(
+        JNIEnv* env,
+        jclass,
+        jstring kind,
+        jstring sender,
+        jstring body,
+        jint attachments,
+        jstring app_name,
+        jstring generic,
+        jstring request,
+        jstring attachments_word,
+        jstring attachment_word) {
+    auto optional = [env](jstring s) {
+        return s ? std::optional<std::string>{text(env, s)} : std::nullopt;
+    };
+    session_bridge::NotificationWords words{
+            text(env, app_name),
+            text(env, generic),
+            text(env, request),
+            text(env, attachments_word),
+            optional(attachment_word)};
+    auto said = session_bridge::notification_text(
+            text(env, kind), optional(sender), optional(body), attachments, words);
+    jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
+    env->SetObjectArrayElement(out, 0, env->NewStringUTF(said.title.c_str()));
+    env->SetObjectArrayElement(out, 1, env->NewStringUTF(said.body.c_str()));
+    return out;
+}
+
+/// The catalogue's code for a device language (`session_bridge::catalogue_code`), or null.
+extern "C" JNIEXPORT jstring JNICALL Java_org_getsession_push_PushNative_catalogueCode(
+        JNIEnv* env, jclass, jstring language, jstring region, jstring script, jobjectArray codes) {
+    std::vector<std::string> list;
+    const jsize count = env->GetArrayLength(codes);
+    for (jsize i = 0; i < count; ++i) {
+        auto code = static_cast<jstring>(env->GetObjectArrayElement(codes, i));
+        list.push_back(text(env, code));
+        env->DeleteLocalRef(code);
+    }
+    auto found = session_bridge::catalogue_code(
+            text(env, language), text(env, region), text(env, script), list);
+    return java(env, found);
 }

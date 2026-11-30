@@ -261,16 +261,23 @@ object PushMessages {
     for (outcome in outcomes) {
       val kind = outcome.kind ?: continue
       val id = outcome.id ?: continue
+      val (title, body) =
+          PushNative.text(
+              kind = if (kind == "message_request") "request" else kind,
+              sender = outcome.sender,
+              body = outcome.body,
+              attachments = outcome.attachments,
+              appName = appName,
+              generic = PushStrings.get(context, "generic"),
+              request = PushStrings.get(context, "request"),
+              attachmentsWord = PushStrings.get(context, "attachments"),
+              attachmentWord = outcome.attachment?.let { PushStrings.get(context, it) },
+          )
       val message =
           Shown(
               id = id,
-              sender = if (kind == "message") outcome.sender ?: appName else appName,
-              body =
-                  when (kind) {
-                    "message" -> outcome.body ?: placeholder(context, outcome)
-                    "message_request" -> PushStrings.get(context, "request")
-                    else -> PushStrings.get(context, "generic")
-                  },
+              sender = title,
+              body = body,
               whenMs = outcome.timestampMs.takeIf { it > 0 } ?: System.currentTimeMillis(),
               messageId = outcome.messageId,
           )
@@ -451,14 +458,6 @@ object PushMessages {
         .setAutoCancel(true)
         .setCategory(Notification.CATEGORY_MESSAGE)
   }
-
-  /** What a message with no text says instead: its first attachment's kind. */
-  private fun placeholder(context: Context, outcome: PushOutcome): String =
-      when {
-        outcome.attachments > 1 -> PushStrings.get(context, "attachments")
-        outcome.attachment != null -> PushStrings.get(context, outcome.attachment)
-        else -> PushStrings.get(context, "generic")
-      }
 
   /** Opens the conversation a message notification belongs to, or the app for any other. */
   private fun openIntent(
