@@ -17,9 +17,7 @@ NS_SWIFT_NAME(NotificationText)
                                    generic:(NSString*)generic
                                    request:(NSString*)request
                            attachmentsWord:(NSString*)attachmentsWord
-                            attachmentWord:(nullable NSString*)attachmentWord
-    NS_SWIFT_NAME(titleAndBody(
-        kind:sender:body:attachments:appName:generic:request:attachmentsWord:attachmentWord:));
+                            attachmentWord:(nullable NSString*)attachmentWord;
 
 /// The catalogue's code for a device language among `codes`, or nil where it has none.
 + (nullable NSString*)catalogueCodeForLanguage:(NSString*)language

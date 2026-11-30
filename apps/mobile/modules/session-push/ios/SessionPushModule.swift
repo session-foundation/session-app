@@ -88,7 +88,7 @@ public class SessionPushModule: Module {
       let request = notification["kind"] as? String == "request"
       let content = UNMutableNotificationContent()
       let said = NotificationText.titleAndBody(
-        kind: request ? "request" : "message",
+        forKind: request ? "request" : "message",
         sender: notification["sender"] as? String,
         body: notification["body"] as? String,
         attachments: notification["attachments"] as? Int ?? 0,
