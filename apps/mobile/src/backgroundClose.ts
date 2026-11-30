@@ -21,10 +21,10 @@ export const CLOSE_INTERRUPT_MS = 15_000
  * rollback, writing the log out and ending the task, since iOS kills an app that still holds one
  * when the time runs out.
  */
-export const CLOSE_MARGIN_MS = 5_000
+const CLOSE_MARGIN_MS = 5_000
 
 /** The least a close leaves for destroying the Client after it stops waiting for outbound work. */
-export const CLOSE_DESTROY_MS = 5_000
+const CLOSE_DESTROY_MS = 5_000
 
 /**
  * The close's wait and interrupt for the background time left: `CLOSE_WAIT_MS` and
