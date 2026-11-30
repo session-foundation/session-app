@@ -1,7 +1,9 @@
+import { followNotificationYou } from '@session/app'
 import type { SessionClient } from '@session/client'
 import { notificationWords, subscribeLocale, tr, word } from '@session/localization'
 import { requireOptionalNativeModule } from 'expo'
 
+import { storeLog } from './logs'
 import { PUSH_ONLY_WORDS } from './pushWords'
 
 const SessionPush = requireOptionalNativeModule<{
@@ -26,8 +28,13 @@ function words(): Record<string, string> {
 export function followNotificationWords(client: Pick<SessionClient, 'setNotificationYou'>): void {
   const save = () => {
     SessionPush?.setStrings(words())
-    void client.setNotificationYou(tr('you'))
   }
   save()
   subscribeLocale(save)
+  followNotificationYou({
+    client,
+    word: () => tr('you'),
+    onLocaleChange: subscribeLocale,
+    log: (message) => storeLog('warn', 'notifications', message),
+  })
 }

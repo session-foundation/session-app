@@ -1,5 +1,8 @@
+import { followNotificationYou } from '@session/app'
 import type { SessionClient } from '@session/client'
 import { subscribeLocale, tr } from '@session/localization'
+
+import { storeLog } from './logs'
 
 /**
  * The bridge's word for a mention of the person, in their language, for the notifications it
@@ -7,9 +10,10 @@ import { subscribeLocale, tr } from '@session/localization'
  * extension arrives with APNs.
  */
 export function followNotificationWords(client: Pick<SessionClient, 'setNotificationYou'>): void {
-  const save = () => {
-    void client.setNotificationYou(tr('you'))
-  }
-  save()
-  subscribeLocale(save)
+  followNotificationYou({
+    client,
+    word: () => tr('you'),
+    onLocaleChange: subscribeLocale,
+    log: (message) => storeLog('warn', 'notifications', message),
+  })
 }

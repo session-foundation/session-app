@@ -54,7 +54,7 @@ describe('the phone sequences', () => {
 
 describe('the desktop sequences', () => {
   it('never asks about notification mode', () => {
-    // Fast mode is a push service and desktop has none, so the question has no answer worth
+    // Instant is a push service and desktop has none, so the question has no answer worth
     // asking for. A different flow, not the phone flow in a wider column.
     expect(run([CREATE, NAME], 'desktop').step).toBe('done')
     expect(run([RESTORE, PHRASE], 'desktop').step).toBe('loading')

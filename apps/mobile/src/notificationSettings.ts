@@ -1,7 +1,8 @@
-import type { NotificationsPort } from '@session/app'
 import type { SessionStore } from '@session/state'
 import { requireOptionalNativeModule } from 'expo'
 import { Linking } from 'react-native'
+
+import type { NotificationSettings } from './notificationSettings.types'
 
 interface NotificationSoundsModule {
   play(name: string): void
@@ -10,21 +11,6 @@ interface NotificationSoundsModule {
 /** `modules/notification-sounds`, which bundles legacy iOS's sounds. */
 const NotificationSounds =
   requireOptionalNativeModule<NotificationSoundsModule>('NotificationSounds')
-
-type NotificationSettings = Pick<
-  NotificationsPort,
-  | 'soundWhenOpenDefault'
-  | 'notificationsAllowed'
-  | 'openSettings'
-  | 'openChannelSettings'
-  | 'backgroundActivity'
-  | 'backgroundRefreshOn'
-  | 'playSound'
-  | 'preview'
-  | 'post'
-  | 'remove'
-  | 'requestPermission'
->
 
 /**
  * iOS's part of the Notifications page. The permission, Background App Refresh and the preview

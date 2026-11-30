@@ -7,6 +7,7 @@ export { conversationFromPath, LAND_ON_PARAM, landingFromParam, routes } from '.
 export { requirePorts, resetPorts, setPorts } from './ports'
 export { deliveryOffers, effectiveDeliveryMode, recommendedMode } from './deliveryModes'
 export { followPushRegistration, type PushRegistrationDeps } from './pushRegistration'
+export { followNotificationYou, type NotificationYouDeps } from './notificationYou'
 export { followNotifications, type NotificationDeps } from './notifications'
 export {
   followNotificationPermission,
