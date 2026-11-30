@@ -1,7 +1,7 @@
-import type { NotificationsPort } from '@session/app'
 import type { IncomingNotification } from '@session/client'
 import type { SessionStore } from '@session/state'
 import { requireOptionalNativeModule } from 'expo'
+import type { NotificationSettings } from './notificationSettings.types'
 
 interface SessionPushModule {
   requestPermission(): Promise<boolean>
@@ -17,23 +17,6 @@ interface SessionPushModule {
 }
 
 const SessionPush = requireOptionalNativeModule<SessionPushModule>('SessionPush')
-
-type NotificationSettings = Pick<
-  NotificationsPort,
-  | 'soundWhenOpenDefault'
-  | 'notificationsAllowed'
-  | 'openSettings'
-  | 'openChannelSettings'
-  | 'backgroundActivity'
-  | 'backgroundRefreshOn'
-  | 'playSound'
-  | 'preview'
-  | 'onTap'
-  | 'post'
-  | 'remove'
-  | 'setBadgeCount'
-  | 'requestPermission'
->
 
 /** Android's part of the Notifications page, through `modules/session-push`. */
 export const notificationSettings: NotificationSettings =

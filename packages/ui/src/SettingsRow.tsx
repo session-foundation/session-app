@@ -113,6 +113,11 @@ export interface SettingsRowProps {
   onPress?: () => void
   /** For a row whose screen is not built yet. See the component. */
   disabled?: boolean
+  /**
+   * Set on a row that is one of a set of choices, which is announced as a radio, chosen or not.
+   * The trailing `RadioIndicator` only draws it.
+   */
+  checked?: boolean | undefined
   testID: string
 }
 
@@ -137,6 +142,7 @@ export function SettingsRow({
   destructive = false,
   onPress,
   disabled = false,
+  checked,
   testID,
 }: SettingsRowProps) {
   const inert = disabled || onPress === undefined
@@ -190,7 +196,13 @@ export function SettingsRow({
     )
   }
   return (
-    <PressArea {...(disabled ? {} : { onPress })} disabled={inert} ring={ROW_RING} testID={testID}>
+    <PressArea
+      {...(disabled ? {} : { onPress })}
+      disabled={inert}
+      ring={ROW_RING}
+      {...(checked === undefined ? {} : { role: 'radio', checked })}
+      testID={testID}
+    >
       {(pressed, hovered) => <RowContent {...content} pressed={pressed} hovered={hovered} />}
     </PressArea>
   )

@@ -15,36 +15,17 @@ internal object PushStrings {
 
   val KEYS: Set<String> = PushWordsGenerated.ENGLISH.keys
 
-  /** The device's language's words, by its catalogue code: see [catalogueCode]. */
+  /** The device's language's words, by its catalogue code ([PushNative.catalogueCode]). */
   private val deviceWords: Map<String, String> by lazy {
     val locale = Resources.getSystem().configuration.locales[0]
-    catalogueCode(locale.language, locale.country, locale.script)
+    PushNative.catalogueCode(
+            locale.language,
+            locale.country,
+            locale.script,
+            PushWordsGenerated.BY_LOCALE.keys.toTypedArray(),
+        )
         ?.let { PushWordsGenerated.BY_LOCALE[it]?.invoke() }
         .orEmpty()
-  }
-
-  /**
-   * The catalogue's code for a device language, or null where it has none: the language with its
-   * country where the catalogue has that (`pt-BR`), Chinese by its script, Latin American Spanish
-   * as `es-419`, then the language alone, then the language's one regional variant.
-   */
-  private fun catalogueCode(language: String, country: String, script: String): String? {
-    val codes = PushWordsGenerated.BY_LOCALE.keys
-    val chinese =
-        when {
-          language != "zh" -> null
-          script == "Hant" || country in setOf("TW", "HK", "MO") -> "zh-TW"
-          else -> "zh-CN"
-        }
-    val candidates =
-        listOfNotNull(
-            chinese,
-            "$language-$country".takeIf { country.isNotEmpty() },
-            "es-419".takeIf { language == "es" && country !in setOf("", "ES") },
-            language,
-        )
-    return candidates.firstOrNull { it in codes }
-        ?: codes.singleOrNull { it.startsWith("$language-") }
   }
 
   fun save(context: Context, strings: Map<String, String>) {

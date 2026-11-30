@@ -6,6 +6,7 @@ import {
   CLOSE_INTERRUPT_MS,
   CLOSE_WAIT_MS,
   closeClientInBackground,
+  closeTimings,
   type BackgroundCloseDeps,
 } from '#src/backgroundClose'
 
@@ -43,7 +44,12 @@ function harness(initialState = 'active') {
     },
     initialState,
     onReopened: vi.fn(),
-    task: { begin: vi.fn(), end: vi.fn() },
+    task: {
+      begin: vi.fn(),
+      end: vi.fn(),
+      // What an iPhone X has left just after leaving the screen.
+      remainingMs: vi.fn<() => Promise<number | null>>(() => Promise.resolve(26_000)),
+    },
     log,
     flushLog: vi.fn(() => Promise.resolve()),
   }
@@ -85,6 +91,30 @@ describe('closing the database in the background', () => {
     expect(deps.client.setReceiving.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
       deps.client.reopenClient.mock.invocationCallOrder[0] ?? Infinity,
     )
+  })
+
+  it('sizes the close to the background time left when it starts', async () => {
+    const { deps, to } = harness()
+    // As after a reply from a notification took most of it.
+    deps.task.remainingMs.mockResolvedValueOnce(9_000)
+    to('background')
+    await drain()
+    expect(deps.client.closeClient).toHaveBeenCalledWith(0, 4_000)
+  })
+
+  it('closes with the usual timings when the time left cannot be read', async () => {
+    const { deps, to } = harness()
+    deps.task.remainingMs.mockRejectedValueOnce(new Error('no module'))
+    to('background')
+    await drain()
+    expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS)
+  })
+
+  it('closes for an app that left the screen before it was attached', async () => {
+    const { deps } = harness('background')
+    expect(deps.client.setReceiving).toHaveBeenCalledWith(false)
+    await drain()
+    expect(deps.client.closeClient).toHaveBeenCalledTimes(1)
   })
 
   it('logs what a close lost at error level', async () => {
@@ -374,5 +404,20 @@ describe('closing the database in the background', () => {
     to('active')
     await drain()
     expect(deps.onReopened).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('closeTimings', () => {
+  it.each([
+    // No limit yet, and room for both: the usual wait and interrupt.
+    [null, CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS],
+    [26_000, CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS],
+    // Less left: the interrupt keeps its margin, and the wait leaves time to destroy.
+    [18_000, 8_000, 13_000],
+    [9_000, 0, 4_000],
+    // Nothing to spare: interrupted at once.
+    [3_000, 0, 0],
+  ])('with %s ms left, waits %s ms and interrupts at %s ms', (left, waitMs, interruptMs) => {
+    expect(closeTimings(left)).toEqual({ waitMs, interruptMs })
   })
 })

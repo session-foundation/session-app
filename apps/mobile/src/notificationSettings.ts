@@ -1,10 +1,10 @@
-import type { NotificationsPort } from '@session/app'
 import type { IncomingNotification, SessionClient } from '@session/client'
 import type { SessionStore } from '@session/state'
 import { type EventSubscription, requireOptionalNativeModule } from 'expo'
 import { Linking } from 'react-native'
 
 import type { WhileOpen } from './backgroundClose'
+import type { NotificationSettings } from './notificationSettings.types'
 
 /** What a tap is led through; see `holdTapsUntilOpen`. */
 let openForTaps: WhileOpen = (run) => run()
@@ -42,8 +42,13 @@ interface NotificationAction {
   markRead: boolean
 }
 
-/** How long a reply is given to reach the swarm, inside the time iOS allows an action. */
-const REPLY_DEADLINE_MS = 20_000
+/**
+ * How long a reply is given to reach the swarm. iOS allows about 26 s from waking the app, and
+ * that also has to cover opening the database for the reply (about 2 s) and closing it after,
+ * which is sized to whatever is left (`closeTimings`). A reply still sending at the deadline is
+ * left to the close, which shows it as interrupted for a retry in the app.
+ */
+const REPLY_DEADLINE_MS = 12_000
 
 const SessionPush = requireOptionalNativeModule<SessionPushModule>('SessionPush')
 
@@ -54,23 +59,6 @@ interface NotificationSoundsModule {
 /** `modules/notification-sounds`, which bundles legacy iOS's sounds. */
 const NotificationSounds =
   requireOptionalNativeModule<NotificationSoundsModule>('NotificationSounds')
-
-type NotificationSettings = Pick<
-  NotificationsPort,
-  | 'soundWhenOpenDefault'
-  | 'notificationsAllowed'
-  | 'openSettings'
-  | 'openChannelSettings'
-  | 'backgroundActivity'
-  | 'backgroundRefreshOn'
-  | 'playSound'
-  | 'preview'
-  | 'onTap'
-  | 'post'
-  | 'remove'
-  | 'setBadgeCount'
-  | 'requestPermission'
->
 
 /** iOS's part of the Notifications page, through `modules/session-push`. */
 export const notificationSettings: NotificationSettings = {

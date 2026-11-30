@@ -33,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { AttachmentSheet } from './AttachmentSheet'
 import { Composer } from './Composer'
+import { useFirstListOpensAt } from './firstListOpensAt'
 import { outgoingAttachment } from './staging'
 import { useShowAfter } from './useShowAfter'
 import { useStaging } from './useStaging'
@@ -315,6 +316,7 @@ function Conversation({
   const list = useRef<TranscriptListHandle | null>(null)
   const highlight = useLanding(transcript, list)
   useOpenOn(conversationId, landOn, ready)
+  const opensAt = useFirstListOpensAt(landOn, ready)
   const [farFromEnd, setFarFromEnd] = useState(false)
   // Bumped to draw the transcript afresh, as when it opens: every row on the first pass, shown
   // once at its end. Swapping a whole window under a list that stays mounted, Android's
@@ -547,8 +549,7 @@ function Conversation({
                     key={listKey}
                     // Drawn afresh in place, with no screen sliding over it.
                     showsOnceAtEnd={listKey > 0}
-                    // Read by the first list only: a tapped notification's message.
-                    opensAt={landOn === undefined ? undefined : String(landOn)}
+                    opensAt={opensAt}
                     conversationId={conversationId}
                     transcript={transcript}
                     // With animations off, for tests that would race the fade, it is held.
