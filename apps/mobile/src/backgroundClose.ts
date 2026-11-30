@@ -8,11 +8,42 @@ export const CLOSE_WAIT_MS = 10_000
 
 /**
  * When the database's SQL is interrupted if destroying the Client is still not done, counted from
- * the app leaving the screen. iOS gives about 26 s from there (measured on an iPhone X); this
- * leaves the rest for the rollback and the log, and for the notification extension, which waits
- * for the app to let go of the database before it can open it.
+ * the start of the close: as the app leaves the screen, unless an earlier close or reopen is still
+ * settling. iOS gives about 26 s from leaving the screen (measured on an iPhone X); this leaves the
+ * rest for the rollback and the log, and for the notification extension, which waits for the app
+ * to let go of the database before it can open it. Shorter where less time is left: see
+ * `closeTimings`.
  */
 export const CLOSE_INTERRUPT_MS = 15_000
+
+/**
+ * What a close keeps back of the background time left once it interrupts the SQL: for the
+ * rollback, writing the log out and ending the task, since iOS kills an app that still holds one
+ * when the time runs out.
+ */
+export const CLOSE_MARGIN_MS = 5_000
+
+/** The least a close leaves for destroying the Client after it stops waiting for outbound work. */
+export const CLOSE_DESTROY_MS = 5_000
+
+/**
+ * The close's wait and interrupt for the background time left: `CLOSE_WAIT_MS` and
+ * `CLOSE_INTERRUPT_MS` when there is room for them, shorter when there is not, as after a reply
+ * from a notification has used most of it. Null left means iOS sets no limit yet.
+ *
+ * The SQL is interrupted at the deadline because nothing can interrupt it once the time is up: the
+ * expiry handler has to end the task at once, and the app is suspended as it does.
+ */
+export function closeTimings(remainingMs: number | null): { waitMs: number; interruptMs: number } {
+  const interruptMs =
+    remainingMs === null
+      ? CLOSE_INTERRUPT_MS
+      : Math.max(0, Math.min(CLOSE_INTERRUPT_MS, remainingMs - CLOSE_MARGIN_MS))
+  return {
+    waitMs: Math.max(0, Math.min(CLOSE_WAIT_MS, interruptMs - CLOSE_DESTROY_MS)),
+    interruptMs,
+  }
+}
 
 export interface BackgroundCloseDeps {
   client: Pick<SessionClient, 'closeClient' | 'reopenClient'>
@@ -27,8 +58,11 @@ export interface BackgroundCloseDeps {
    * a rebuilt Client missed is read again, which costs a read when nothing was missed.
    */
   onReopened: () => void
-  /** The OS's grace to finish in once the app has left the screen, as `backgroundTask` keeps it. */
-  task: { begin: () => void; end: () => void }
+  /**
+   * The OS's grace to finish in once the app has left the screen, as `backgroundTask` keeps it,
+   * and how much of it is left in milliseconds: null while the OS sets no limit.
+   */
+  task: { begin: () => void; end: () => void; remainingMs: () => Promise<number | null> }
   log: (level: 'info' | 'warn' | 'error' | 'critical', message: string) => void
   /** Writes the log out: the process is suspended the moment the task ends. */
   flushLog: () => Promise<void>
@@ -102,7 +136,10 @@ export function closeClientInBackground(deps: BackgroundCloseDeps): void {
     if (!inBackground) return
     closeAsked = true
     try {
-      const { level, message } = report(await client.closeClient(CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS))
+      // Read as the close starts, which can be well after the app left the screen.
+      const left = await deps.task.remainingMs().catch(() => null)
+      const { waitMs, interruptMs } = closeTimings(left)
+      const { level, message } = report(await client.closeClient(waitMs, interruptMs))
       log(level, message)
     } catch (error) {
       log('error', `close failed: ${error instanceof Error ? error.message : String(error)}`)

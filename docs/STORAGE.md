@@ -35,8 +35,8 @@ block.
 while it holds a lock on a file in a shared container (exception code 0xdead10cc), and any write
 in flight at that moment is enough. So as the app goes to the background it destroys the Client
 under a background task: once nothing is outbound, or after 10 s, with the database's SQL
-interrupted and rolled back if that is still not done 15 s in. It builds the Client again when the
-app comes back. A send the close did not wait out shows as interrupted. Android keeps the database
+interrupted and rolled back if that is still not done 15 s into the close. Both are shorter when
+less of the background time is left. It builds the Client again when the app comes back. A send the close did not wait out shows as interrupted. Android keeps the database
 open: it has no such rule. `apps/mobile/src/backgroundClose.ts` has the details.
 
 When Android kills the process, it is never clean, but nothing is lost silently. SQLite's WAL drops

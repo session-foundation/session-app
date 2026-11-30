@@ -4,6 +4,8 @@ import { requireOptionalNativeModule } from 'expo'
 interface BackgroundTaskModule {
   begin(): void
   end(): void
+  /** What is left of it in milliseconds, or null while iOS sets no limit, as in front. */
+  remainingMs(): Promise<number | null>
 }
 
 export const BackgroundTask = requireOptionalNativeModule<BackgroundTaskModule>('BackgroundTask')
