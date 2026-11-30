@@ -6,9 +6,14 @@
 namespace session_bridge_rn {
 
 namespace {
+    std::mutex database_mutex;
     std::shared_mutex push_mutex;
     ::session_bridge::ClientBridge* push_bridge = nullptr;
 }  // namespace
+
+std::unique_lock<std::mutex> lock_database() {
+    return std::unique_lock{database_mutex};
+}
 
 void set_push_bridge(::session_bridge::ClientBridge* bridge) {
     std::unique_lock lock{push_mutex};
