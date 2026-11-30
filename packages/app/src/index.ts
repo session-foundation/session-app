@@ -5,6 +5,7 @@ export { CameraProvider, useCamera } from './camera/CameraContext'
 export type { CameraAccess, CameraPort } from './camera/CameraContext'
 export { conversationFromPath, LAND_ON_PARAM, landingFromParam, routes } from './nav/routes'
 export { requirePorts, resetPorts, setPorts } from './ports'
+export { deliveryOffers, effectiveDeliveryMode, recommendedMode } from './deliveryModes'
 export { followPushRegistration, type PushRegistrationDeps } from './pushRegistration'
 export { followNotifications, type NotificationDeps } from './notifications'
 export {

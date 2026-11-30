@@ -20,6 +20,7 @@ function draw(overrides: Partial<MessageDeliveryContentProps> = {}): MessageDeli
       { mode: 'periodic', unavailable: null },
     ],
     pushService: null,
+    stored: 'always-connected',
     selected: 'always-connected',
     backgroundAllowed: false,
     backgroundRefreshOn: null,
@@ -54,6 +55,7 @@ describe('the Message delivery screen', () => {
         <MessageDeliveryContent
           offers={[{ mode: selected, unavailable: null }]}
           pushService="google"
+          stored={selected}
           selected={selected}
           backgroundAllowed={false}
           backgroundRefreshOn={null}

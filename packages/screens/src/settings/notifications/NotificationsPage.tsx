@@ -1,28 +1,30 @@
-import { requirePorts } from '@session/app'
+import { deliveryOffers, requirePorts } from '@session/app'
 import { PENDING_COPY, tr } from '@session/localization'
 import { useNotificationSettings, useSessionActions, type NotificationSwitch } from '@session/state'
 import { useModals } from '@session/ui'
-import { deliveryModeTitle, deliveryOffers } from '../../deliveryModes'
+import { deliveryModeTitle } from '../../deliveryModes'
 
 import { NotificationContentChoice } from './ContentChoice'
 import { DesktopNotificationsContent } from './DesktopNotificationsContent'
 import { MessageDeliveryContent } from './MessageDeliveryContent'
 import { MobileNotificationsContent } from './MobileNotificationsContent'
 import { NotificationSoundChoice } from './SoundChoice'
-import { previewSample, DEFAULT_SOUND, effectiveDeliveryMode } from './choices'
+import { previewSample, DEFAULT_SOUND, shownDeliveryMode } from './choices'
 import { useOsState } from './useOsState'
 
 /** The Message delivery child screen. */
 function MessageDeliveryPage() {
   const notifications = requirePorts().notifications
   const actions = useSessionActions()
-  const deliveryMode = effectiveDeliveryMode(useNotificationSettings().deliveryMode)
+  const offers = deliveryOffers(notifications)
+  const stored = useNotificationSettings().deliveryMode
   const os = useOsState(notifications)
   return (
     <MessageDeliveryContent
-      offers={deliveryOffers(notifications)}
+      offers={offers}
       pushService={notifications.pushService}
-      selected={deliveryMode}
+      stored={stored}
+      selected={shownDeliveryMode(stored, offers)}
       backgroundAllowed={os.backgroundAllowed}
       backgroundRefreshOn={os.backgroundRefreshOn}
       onSelect={(mode) => void actions.setDeliveryMode(mode)}
@@ -76,7 +78,7 @@ export function NotificationsPage() {
   const settings = useNotificationSettings()
   const os = useOsState(notifications)
   const content = settings.notificationContent ?? 'nameAndContent'
-  const deliveryMode = effectiveDeliveryMode(settings.deliveryMode)
+  const deliveryMode = shownDeliveryMode(settings.deliveryMode, deliveryOffers(notifications))
   const preview = notifications.preview
   const onPreview = () => void preview?.(previewSample(content))
   const setSwitch = (name: NotificationSwitch, on: boolean) =>

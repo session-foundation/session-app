@@ -1,3 +1,4 @@
+import { effectiveDeliveryMode, type DeliveryModeOffer } from '@session/app'
 import { notificationWords, PENDING_COPY, tr } from '@session/localization'
 import type { DeliveryMode } from '@session/state'
 import type { NotificationContent, NotificationSound } from '@session/client'
@@ -66,11 +67,14 @@ export function soundName(sound: NotificationSound): string {
 }
 
 /**
- * The mode in effect: Only while open until one is chosen, since without a choice nothing is
- * subscribed and nothing runs in the background.
+ * The mode shown as chosen: the one in effect (`effectiveDeliveryMode`), and Only while open until
+ * one is chosen, since without a choice nothing is subscribed and nothing runs in the background.
  */
-export function effectiveDeliveryMode(chosen: DeliveryMode | null): DeliveryMode {
-  return chosen ?? 'while-open'
+export function shownDeliveryMode(
+  stored: DeliveryMode | null,
+  offers: readonly DeliveryModeOffer[],
+): DeliveryMode {
+  return effectiveDeliveryMode(stored, offers) ?? 'while-open'
 }
 
 /** The background modes Android can pause to save battery, which the exemption is for. */

@@ -13,7 +13,7 @@ import {
   RecoveryPasswordPage,
   type PathStats,
 } from '@session/screens'
-import { DEVELOPER_FLAGS, type DeliveryModeOffer } from '@session/app'
+import { DEVELOPER_FLAGS, effectiveDeliveryMode, type DeliveryModeOffer } from '@session/app'
 import { defineStory, type AnyStory } from '@session/ui/catalog'
 
 /** Made up, never an account's: the fake's thirteen words and a 16-byte seed. */
@@ -182,9 +182,12 @@ export const SETTINGS_SCENARIOS: readonly AnyStory[] = [
     render: () => <NotificationSoundChoice selected="bamboo" onSelect={noop} />,
   }),
   // The delivery choice as each build offers it: a Play build; an F-Droid build, where Instant is
-  // not included and the battery switch shows under Periodic; and iOS, where Background App
-  // Refresh is off under Instant.
-  defineStory<{ build: 'play' | 'fdroid, periodic' | 'ios, refresh off' }>({
+  // not included and the battery switch shows under Periodic; the same build with Instant stored
+  // from elsewhere, so the recommended mode is in effect; and iOS, where Background App Refresh is
+  // off under Instant.
+  defineStory<{
+    build: 'play' | 'fdroid, periodic' | 'fdroid, instant stored' | 'ios, refresh off'
+  }>({
     component: 'settings',
     story: 'messageDelivery',
     width: SECTION_WIDTH,
@@ -192,26 +195,31 @@ export const SETTINGS_SCENARIOS: readonly AnyStory[] = [
     variants: {
       play: { build: 'play' },
       'fdroid, periodic': { build: 'fdroid, periodic' },
+      'fdroid, instant stored': { build: 'fdroid, instant stored' },
       'ios, refresh off': { build: 'ios, refresh off' },
     },
-    render: ({ build }) => (
-      <MessageDeliveryContent
-        offers={
-          build === 'play'
-            ? ANDROID_PLAY_OFFERS
-            : build === 'fdroid, periodic'
-              ? ANDROID_FDROID_OFFERS
-              : IOS_OFFERS
-        }
-        pushService={build === 'ios, refresh off' ? 'apple' : build === 'play' ? 'google' : null}
-        selected={build === 'fdroid, periodic' ? 'periodic' : 'instant'}
-        backgroundAllowed={build === 'ios, refresh off' ? null : false}
-        backgroundRefreshOn={build === 'ios, refresh off' ? false : null}
-        onSelect={noop}
-        onBackgroundActivity={noop}
-        onOpenSettings={noop}
-      />
-    ),
+    render: ({ build }) => {
+      const offers =
+        build === 'play'
+          ? ANDROID_PLAY_OFFERS
+          : build === 'ios, refresh off'
+            ? IOS_OFFERS
+            : ANDROID_FDROID_OFFERS
+      const stored = build === 'fdroid, periodic' ? 'periodic' : 'instant'
+      return (
+        <MessageDeliveryContent
+          offers={offers}
+          pushService={build === 'ios, refresh off' ? 'apple' : build === 'play' ? 'google' : null}
+          stored={stored}
+          selected={effectiveDeliveryMode(stored, offers) ?? 'while-open'}
+          backgroundAllowed={build === 'ios, refresh off' ? null : false}
+          backgroundRefreshOn={build === 'ios, refresh off' ? false : null}
+          onSelect={noop}
+          onBackgroundActivity={noop}
+          onOpenSettings={noop}
+        />
+      )
+    },
   }),
   // Desktop's page with notifications shown, and turned off, which hides the rest.
   defineStory<{ shown: boolean }>({

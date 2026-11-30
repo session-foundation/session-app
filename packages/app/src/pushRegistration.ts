@@ -1,12 +1,15 @@
 import type { SessionClient } from '@session/client'
 import type { SessionState } from '@session/state'
 
-import type { PushInstallMarker, PushTokenSource } from './ports'
+import { effectiveDeliveryMode } from './deliveryModes'
+import type { DeliveryModeOffer, PushInstallMarker, PushTokenSource } from './ports'
 
 export interface PushRegistrationDeps {
   store: { getState(): SessionState; subscribe(listener: () => void): () => void }
   client: Pick<SessionClient, 'setPushToken' | 'clearPushToken'>
   source: PushTokenSource | null
+  /** What this device offers, which decides whether a stored Instant is the mode in effect. */
+  offers: readonly DeliveryModeOffer[]
   marker: PushInstallMarker | null
   /** Calls back whenever the app comes to the front; answers how to stop. */
   onActive: ((listener: () => void) => () => void) | null
@@ -16,10 +19,12 @@ export interface PushRegistrationDeps {
 /**
  * Keeps this device's push subscription in step with the delivery mode.
  *
- * With Instant, once there is an account and a network, the token is fetched and handed to
- * libsession, which subscribes with the push server or does nothing when the stored subscription
- * already matches; an install's first subscription is sent whatever is stored (see
- * `PushInstallMarker`). With any other mode the subscription is removed. Run again whenever the
+ * Follows the mode in effect (`effectiveDeliveryMode`), so a stored Instant that cannot be used
+ * here removes the subscription as any other mode does. With Instant, once there is an account and
+ * a network, the token is fetched and handed to libsession, which subscribes with the push server
+ * or does nothing when the stored subscription already matches; an install's first subscription is
+ * sent whatever is stored (see `PushInstallMarker`). With any other mode the subscription is
+ * removed. Run again whenever the
  * mode, the account or the token changes, whenever the network comes back after a refusal, so a
  * registration that failed offline is not left failed, and whenever the app comes to the front.
  *
@@ -31,7 +36,7 @@ export interface PushRegistrationDeps {
  * One step at a time: a change arriving while one runs is applied after it.
  */
 export function followPushRegistration(deps: PushRegistrationDeps): () => void {
-  const { store, client, source, marker, onActive, log } = deps
+  const { store, client, source, offers, marker, onActive, log } = deps
   /** What was last applied successfully, so that the subscription is not removed on every step. */
   let applied: 'instant' | 'none' | null = null
   let running = false
@@ -40,9 +45,10 @@ export function followPushRegistration(deps: PushRegistrationDeps): () => void {
   /** Whether the device should have a push subscription, or null before there is a choice. */
   const wanted = (): boolean | null => {
     const state = store.getState()
-    if (state.account?.haveAccount !== true || state.deliveryMode === null) return null
+    const mode = effectiveDeliveryMode(state.deliveryMode, offers)
+    if (state.account?.haveAccount !== true || mode === null) return null
     // Only Instant uses a push service; every other mode is chosen to keep it out of the loop.
-    return state.deliveryMode === 'instant'
+    return mode === 'instant'
   }
 
   const apply = async (): Promise<void> => {

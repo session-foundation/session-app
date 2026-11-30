@@ -17,7 +17,10 @@ import { needsBackgroundActivity } from './choices'
 export interface MessageDeliveryContentProps {
   offers: readonly DeliveryModeOffer[]
   pushService: NotificationsPort['pushService']
-  selected: DeliveryMode | null
+  /** The choice as stored, which may be one that cannot be used here. */
+  stored: DeliveryMode | null
+  /** The mode in effect, which can always be used: see `effectiveDeliveryMode`. */
+  selected: DeliveryMode
   /** Android's battery exemption: null where the platform has none. */
   backgroundAllowed: boolean | null
   /** iOS's Background App Refresh: null where the platform has none or cannot say. */
@@ -48,9 +51,13 @@ export function MessageDeliveryContent(props: MessageDeliveryContentProps) {
               label={deliveryModeTitle(offer.mode, props.pushService)}
               subtitle={description}
               note={
-                offer.mode === 'instant' && usable
-                  ? PENDING_COPY.deliveryInstantCommunities
-                  : undefined
+                !usable && offer.mode === props.stored
+                  ? PENDING_COPY.deliveryChosenUnavailable(
+                      deliveryModeTitle(props.selected, props.pushService),
+                    )
+                  : offer.mode === 'instant' && usable
+                    ? PENDING_COPY.deliveryInstantCommunities
+                    : undefined
               }
               trailing={
                 <RadioIndicator selected={offer.mode === props.selected} disabled={!usable} />
