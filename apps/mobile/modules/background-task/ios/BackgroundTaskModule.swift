@@ -22,6 +22,13 @@ public class BackgroundTaskModule: Module {
     Function("end") {
       onMain { Self.end() }
     }
+
+    /// What is left of the background time in milliseconds, or nil while iOS sets no limit, as it
+    /// does in front. UIApplication's, so read on the main thread.
+    AsyncFunction("remainingMs") { () -> Double? in
+      let left = UIApplication.shared.backgroundTimeRemaining
+      return left >= Double.greatestFiniteMagnitude ? nil : left * 1000
+    }.runOnQueue(.main)
   }
 
   /// UIApplication's, so touched on the main thread only.
