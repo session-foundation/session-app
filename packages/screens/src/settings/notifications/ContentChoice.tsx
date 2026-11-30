@@ -23,6 +23,7 @@ export function ContentChoices({
           label={contentLabel(choice)}
           {...(describe ? { subtitle: contentDescription(choice) } : {})}
           trailing={<RadioIndicator selected={choice === selected} />}
+          checked={choice === selected}
           onPress={() => onSelect(choice)}
           testID={ELEMENT.notificationSettings.contentOption(choice)}
         />

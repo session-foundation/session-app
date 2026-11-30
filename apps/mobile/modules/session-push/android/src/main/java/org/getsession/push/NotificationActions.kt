@@ -26,15 +26,25 @@ internal object NotificationActions {
   const val MARK_READ = "org.getsession.push.MARK_READ"
   const val REPLY = "org.getsession.push.REPLY"
   const val EXTRA_CONVERSATION = "conversation"
-  const val EXTRA_NOTIFICATION = "notification"
+  /** The newest message the notification showed when the action was pressed. */
+  const val EXTRA_ANSWERED = "answered"
   const val REPLY_KEY = "reply"
 
-  fun add(context: Context, builder: Notification.Builder, id: String, conversation: String) {
+  /**
+   * Adds both to [conversation]'s notification, whose newest message is [answered]. Posting the
+   * notification again replaces the two, so they always name the newest message it shows.
+   */
+  fun add(
+      context: Context,
+      builder: Notification.Builder,
+      conversation: String,
+      answered: String,
+  ) {
     val markRead =
         Notification.Action.Builder(
                 null as Icon?,
                 PushStrings.get(context, "markRead"),
-                intent(context, MARK_READ, id, conversation, mutable = false),
+                intent(context, MARK_READ, conversation, answered, mutable = false),
             )
             .build()
     val input = RemoteInput.Builder(REPLY_KEY).setLabel(PushStrings.get(context, "reply")).build()
@@ -43,7 +53,7 @@ internal object NotificationActions {
                 null as Icon?,
                 PushStrings.get(context, "reply"),
                 // Mutable: the system writes the typed reply into it.
-                intent(context, REPLY, id, conversation, mutable = true),
+                intent(context, REPLY, conversation, answered, mutable = true),
             )
             .addRemoteInput(input)
             .build()
@@ -53,62 +63,49 @@ internal object NotificationActions {
   private fun intent(
       context: Context,
       action: String,
-      id: String,
       conversation: String,
+      answered: String,
       mutable: Boolean,
   ): PendingIntent {
     val intent =
         Intent(context, NotificationActionReceiver::class.java)
             .setAction(action)
             .putExtra(EXTRA_CONVERSATION, conversation)
-            .putExtra(EXTRA_NOTIFICATION, id)
+            .putExtra(EXTRA_ANSWERED, answered)
     val flags =
         PendingIntent.FLAG_UPDATE_CURRENT or
             (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
-    return PendingIntent.getBroadcast(context, (action + id).hashCode(), intent, flags)
+    return PendingIntent.getBroadcast(context, (action + conversation).hashCode(), intent, flags)
   }
 
   /**
    * Carries out an action [NotificationActionJob] was given: runs on a thread of its own, since it
    * may block for the whole of [PushNative.act]'s deadline.
    */
-  /** Whether a notification of [conversation] posted after [notification] is still showing. */
-  private fun newerShowing(
-      manager: NotificationManager,
-      conversation: String,
-      notification: String,
-  ): Boolean {
-    val showing = manager.activeNotifications
-    val answeredAt =
-        showing.firstOrNull { it.tag == notification }?.notification?.`when` ?: return false
-    return showing.any {
-      it.tag != notification &&
-          it.notification.extras.getString(PushMessages.EXTRA_CONVERSATION) == conversation &&
-          it.notification.`when` > answeredAt
-    }
-  }
-
-  fun handle(context: Context, conversation: String, notification: String, reply: String?) {
+  fun handle(context: Context, conversation: String, answered: String, reply: String?) {
     val db = PushMessages.database(context)
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    // A reply leaves the conversation unread while a newer notification of it is still up, so the
-    // rest can be answered one by one.
-    val markRead = reply == null || !newerShowing(manager, conversation, notification)
+    // A reply leaves the conversation unread while a message newer than the one answered is
+    // showing, so that one can be answered in turn. Mark read is for all the notification shows.
+    val markRead = reply == null || !PushMessages.showsNewer(manager, conversation, answered)
     val outcome = PushNative.act(conversation, reply, markRead, db.path, db.key, db.netid)
     val done = outcome.done
     Log.i(TAG, "notification action ${if (reply == null) "mark read" else "reply"}: " +
         if (done) "done" else "not done")
+    if (done && reply != null) {
+      // Before the rest: Android 15 ignores a cancel of a notification just replied to until the
+      // app has updated it, which these do.
+      if (!PushMessages.answered(context, manager, conversation, answered))
+        PushMessages.dismissAfterReply(context, manager, conversation)
+    } else if (done) {
+      manager.cancel(conversation, 0)
+    } else if (reply != null) {
+      // The reply box would otherwise spin for ever: say it did not go, and keep what it showed.
+      PushMessages.replyFailed(context, manager, conversation)
+    }
     // Here rather than left to the app: a process woken only for this may be frozen again before
     // the app's own refresh would run.
-    for (id in outcome.stale) if (id != notification || done) manager.cancel(id, 0)
-    if (done && reply != null) {
-      PushMessages.dismissAfterReply(context, manager, notification)
-    } else if (done) {
-      manager.cancel(notification, 0)
-    } else if (reply != null) {
-      // The reply box would otherwise spin for ever: say it did not go, and keep the notification.
-      PushMessages.replyFailed(context, manager, notification)
-    }
+    if (done) PushMessages.remove(context, outcome.stale.toList())
   }
 }
 
@@ -120,7 +117,7 @@ internal object NotificationActions {
 class NotificationActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val conversation = intent.getStringExtra(NotificationActions.EXTRA_CONVERSATION) ?: return
-    val notification = intent.getStringExtra(NotificationActions.EXTRA_NOTIFICATION) ?: return
+    val answered = intent.getStringExtra(NotificationActions.EXTRA_ANSWERED) ?: return
     val reply =
         if (intent.action == NotificationActions.REPLY)
             RemoteInput.getResultsFromIntent(intent)
@@ -128,7 +125,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 ?.toString()
         else null
     if (intent.action == NotificationActions.REPLY && reply.isNullOrBlank()) return
-    NotificationActionJob.schedule(context, conversation, notification, reply)
+    NotificationActionJob.schedule(context, conversation, answered, reply)
   }
 }
 
@@ -137,12 +134,12 @@ class NotificationActionJob : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
     val extras = params.extras
     val conversation = extras.getString(NotificationActions.EXTRA_CONVERSATION)
-    val notification = extras.getString(NotificationActions.EXTRA_NOTIFICATION)
-    if (conversation == null || notification == null) return false
+    val answered = extras.getString(NotificationActions.EXTRA_ANSWERED)
+    if (conversation == null || answered == null) return false
     val reply = extras.getString(NotificationActions.REPLY_KEY)
     Thread {
           try {
-            NotificationActions.handle(applicationContext, conversation, notification, reply)
+            NotificationActions.handle(applicationContext, conversation, answered, reply)
           } finally {
             jobFinished(params, false)
           }
@@ -156,16 +153,16 @@ class NotificationActionJob : JobService() {
   override fun onStopJob(params: JobParameters): Boolean = false
 
   companion object {
-    fun schedule(context: Context, conversation: String, notification: String, reply: String?) {
+    fun schedule(context: Context, conversation: String, answered: String, reply: String?) {
       val extras =
           PersistableBundle().apply {
             putString(NotificationActions.EXTRA_CONVERSATION, conversation)
-            putString(NotificationActions.EXTRA_NOTIFICATION, notification)
+            putString(NotificationActions.EXTRA_ANSWERED, answered)
             if (reply != null) putString(NotificationActions.REPLY_KEY, reply)
           }
       val job =
           JobInfo.Builder(
-                  (notification + (reply ?: "")).hashCode(),
+                  (conversation + answered + (reply ?: "")).hashCode(),
                   ComponentName(context, NotificationActionJob::class.java),
               )
               .setExtras(extras)

@@ -21,6 +21,7 @@ export function NotificationSoundChoice(props: NotificationSoundChoiceProps) {
             label={soundName(sound)}
             {...(sound === DEFAULT_SOUND ? { subtitle: tr('theDefault') } : {})}
             trailing={<RadioIndicator selected={sound === props.selected} />}
+            checked={sound === props.selected}
             onPress={() => props.onSelect(sound)}
             testID={ELEMENT.notificationSettings.soundOption(sound)}
           />

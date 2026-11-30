@@ -8,9 +8,13 @@ import {
   MessageDeliveryContent,
   type MessageDeliveryContentProps,
 } from '#src/settings/notifications/MessageDeliveryContent'
+import { NotificationContentChoice } from '#src/settings/notifications/ContentChoice'
 import { NotificationSoundChoice } from '#src/settings/notifications/SoundChoice'
 
 import { renderScreen } from '../../support/render'
+
+/** What a choice announces as its state. */
+const checkedOf = (element: HTMLElement) => element.getAttribute('aria-checked')
 
 function draw(overrides: Partial<MessageDeliveryContentProps> = {}): MessageDeliveryContentProps {
   const props: MessageDeliveryContentProps = {
@@ -20,6 +24,7 @@ function draw(overrides: Partial<MessageDeliveryContentProps> = {}): MessageDeli
       { mode: 'periodic', unavailable: null },
     ],
     pushService: null,
+    stored: 'always-connected',
     selected: 'always-connected',
     backgroundAllowed: false,
     backgroundRefreshOn: null,
@@ -46,6 +51,9 @@ describe('the Message delivery screen', () => {
     const props = draw()
     fireEvent.click(screen.getByRole('switch', { name: tr('runAppBackground') }))
     expect(props.onBackgroundActivity).toHaveBeenCalledOnce()
+    // One element each, so a driver addressing either finds only it.
+    screen.getByTestId(ELEMENT.notificationSettings.backgroundActivity)
+    screen.getByTestId(ELEMENT.notificationSettings.backgroundActivitySwitch)
   })
 
   it('leaves the battery exemption out for Instant and Only while open', () => {
@@ -54,6 +62,7 @@ describe('the Message delivery screen', () => {
         <MessageDeliveryContent
           offers={[{ mode: selected, unavailable: null }]}
           pushService="google"
+          stored={selected}
           selected={selected}
           backgroundAllowed={false}
           backgroundRefreshOn={null}
@@ -101,5 +110,44 @@ describe('the Sound screen', () => {
     expect(onSelect).toHaveBeenLastCalledWith('none')
     fireEvent.click(screen.getByTestId(ELEMENT.notificationSettings.soundOption('synth')))
     expect(onSelect).toHaveBeenLastCalledWith('synth')
+  })
+
+  it('announces each choice as a radio, with the one chosen checked', () => {
+    draw({ stored: 'instant', selected: 'always-connected' })
+    const radios = screen.getAllByRole('radio')
+    expect(radios).toHaveLength(3)
+    expect(
+      checkedOf(
+        screen.getByTestId(ELEMENT.notificationSettings.deliveryOption('always-connected')),
+      ),
+    ).toBe('true')
+    // The stored choice that cannot be used here is not the one announced.
+    expect(
+      checkedOf(screen.getByTestId(ELEMENT.notificationSettings.deliveryOption('instant'))),
+    ).toBe('false')
+    expect(
+      checkedOf(screen.getByTestId(ELEMENT.notificationSettings.deliveryOption('periodic'))),
+    ).toBe('false')
+  })
+
+  it('announces the content and sound choices as radios too', () => {
+    const { unmount } = renderScreen(
+      <NotificationContentChoice
+        selected="nameOnly"
+        canPreview={false}
+        onSelect={vi.fn()}
+        onPreview={vi.fn()}
+      />,
+    )
+    expect(
+      checkedOf(screen.getByTestId(ELEMENT.notificationSettings.contentOption('nameOnly'))),
+    ).toBe('true')
+    expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(1)
+    unmount()
+    renderScreen(<NotificationSoundChoice selected="bamboo" onSelect={vi.fn()} />)
+    expect(checkedOf(screen.getByTestId(ELEMENT.notificationSettings.soundOption('bamboo')))).toBe(
+      'true',
+    )
+    expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(1)
   })
 })

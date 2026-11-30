@@ -231,6 +231,9 @@ export const PENDING_COPY = {
   deliveryUnavailableDeviceHuawei: 'Not available on this device: it needs Huawei Mobile Services.',
   deliveryUnavailableDevice: 'Not available on this device.',
   deliveryUnavailableNetwork: 'Push notifications work on mainnet only.',
+  /** Under the stored choice when it cannot be used here, naming the mode used instead. */
+  deliveryChosenUnavailable: (inUse: string): string =>
+    `You chose this, but it can't be used here, so ${inUse} is used instead.`,
   deliveryAlwaysConnected: 'Always connected',
   deliveryAlwaysConnectedDescription:
     'Instant, with a permanent notification. Session stays connected itself, so no one else is involved, but it uses more battery.',

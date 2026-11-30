@@ -37,9 +37,9 @@ header prints it as **Variant**.
    exported, such an install reports as `appStore`. TODOs in `buildVariant.ts` say what each of
    these still needs.
 
-A push service named here is the one a build would talk to, not one it does: fast mode also needs
-registration with that service, which does not exist yet, and on Android a device that has the
-service (Google Play Services or microG, or HMS Core), which is asked at runtime.
+A push service named here is the one a build would talk to, not one it does: Instant also needs the
+build to register with that service at startup, and on Android a device that has the service
+(Google Play Services or microG, or HMS Core), which is asked at runtime.
 
 ## Android: one flavour per store
 
@@ -87,6 +87,6 @@ updates is to be decided with the desktop packaging.
 ## Seeing another variant
 
 `EXPO_PUBLIC_SESSION_BUILD_VARIANT` overrides what the build reports, on all three platforms, with
-any name from the table: how to see the Huawei description of fast mode on a Play build, or the
+any name from the table: how to see the Huawei description of Instant on a Play build, or the
 screens a build without store purchases shows. A name that is not a variant is ignored, as a
 flag's is. A release must never set it.

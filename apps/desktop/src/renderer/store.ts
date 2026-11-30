@@ -1,4 +1,9 @@
-import { followFlagToggles, followNotifications, requirePorts } from '@session/app'
+import {
+  followFlagToggles,
+  followNotifications,
+  followNotificationYou,
+  requirePorts,
+} from '@session/app'
 import { createSessionClient } from '@session/client'
 import { subscribeLocale, tr } from '@session/localization'
 import { createSessionStore } from '@session/state'
@@ -46,11 +51,12 @@ store.subscribe((state) => {
   connected = now
 })
 
-const tellYou = () => {
-  void client.setNotificationYou(tr('you'))
-}
-tellYou()
-subscribeLocale(tellYou)
+followNotificationYou({
+  client,
+  word: () => tr('you'),
+  onLocaleChange: subscribeLocale,
+  log: (message) => storeLog('warn', 'notifications', message),
+})
 
 void startLogging(store).catch((error: unknown) => {
   console.error('[logs] could not start logging:', error)

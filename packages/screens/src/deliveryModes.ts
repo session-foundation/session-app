@@ -1,21 +1,6 @@
-import { flag, type DeliveryModeOffer, type NotificationsPort } from '@session/app'
+import type { DeliveryModeOffer, NotificationsPort } from '@session/app'
 import { PENDING_COPY } from '@session/localization'
 import type { DeliveryMode } from '@session/state'
-
-/** The modes as this device offers them, with the developer flag that makes Instant usable. */
-export function deliveryOffers(notifications: NotificationsPort): readonly DeliveryModeOffer[] {
-  // The flag is a way to look at the screens, not a second source of truth: see its entry in the
-  // flag table for why Instant is otherwise unreachable on a development machine.
-  if (!flag('forceInstantAvailable')) return notifications.deliveryModes
-  return notifications.deliveryModes.map((offer) =>
-    offer.mode === 'instant' ? { ...offer, unavailable: null } : offer,
-  )
-}
-
-/** The first mode that can be used, which is the recommended one; null when none can. */
-export function recommendedMode(offers: readonly DeliveryModeOffer[]): DeliveryMode | null {
-  return offers.find((offer) => offer.unavailable === null)?.mode ?? null
-}
 
 function pushTitle(service: NotificationsPort['pushService']): string {
   if (service === 'google') return PENDING_COPY.deliveryPushGoogle

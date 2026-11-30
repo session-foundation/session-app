@@ -3,22 +3,32 @@ import type { IncomingNotification } from '@session/client'
 import { notificationWords, tr } from '@session/localization'
 
 /**
- * What a notification says, as the phones' push handlers write it: the sender and the message; the
- * sender and "You've got a new message." when the content setting hides the message; Session and
- * that line when it hides both; Session and "You have a new message request" for a request.
+ * What a notification says, by the rules the phones' push handlers follow (`notification_text` in
+ * the shim): the sender and the message; the sender and "You've got a new message." when the
+ * content setting hides the message; Session and that line when it hides both; Session and "You
+ * have a new message request" for a request. Both are held to `NOTIFICATION_TEXT_VECTORS`.
  */
-function notificationText(notification: IncomingNotification): {
+export function notificationText(
+  notification: Pick<
+    IncomingNotification,
+    'kind' | 'sender' | 'body' | 'attachments' | 'attachment'
+  >,
+  words: Pick<
+    ReturnType<typeof notificationWords>,
+    'appName' | 'generic' | 'request' | 'attachments'
+  > &
+    Partial<ReturnType<typeof notificationWords>> = notificationWords(),
+): {
   title: string
   body: string
 } {
-  // The phones' push handlers build theirs from the same words.
-  const words = notificationWords()
   if (notification.kind === 'request') return { title: words.appName, body: words.request }
   const title = notification.sender ?? words.appName
   if (notification.body !== undefined) return { title, body: notification.body }
   if (notification.attachments > 1) return { title, body: words.attachments }
-  if (notification.attachment !== undefined) return { title, body: words[notification.attachment] }
-  return { title, body: words.generic }
+  const attachmentWord =
+    notification.attachment === undefined ? undefined : words[notification.attachment]
+  return { title, body: attachmentWord ?? words.generic }
 }
 
 /** Where clicking it leads. */

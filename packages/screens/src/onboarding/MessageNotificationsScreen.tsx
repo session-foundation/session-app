@@ -1,16 +1,11 @@
-import { requirePorts } from '@session/app'
+import { deliveryOffers, recommendedMode, requirePorts } from '@session/app'
 import { PENDING_COPY, tr } from '@session/localization'
 import type { DeliveryMode } from '@session/state'
 import { ELEMENT } from '@session/test-ids'
 import { Button, RadioIndicator, Text, XStack, YStack } from '@session/ui'
 import { useState } from 'react'
 
-import {
-  deliveryModeDescription,
-  deliveryModeTitle,
-  deliveryOffers,
-  recommendedMode,
-} from '../deliveryModes'
+import { deliveryModeDescription, deliveryModeTitle } from '../deliveryModes'
 import { OnboardingStep } from './OnboardingStep'
 
 interface MessageNotificationsScreenProps {

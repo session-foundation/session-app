@@ -197,8 +197,10 @@ export interface PushInstallMarker {
 /** Android's notification channels, whose sound and vibration are set in Android's settings. */
 export type NotificationChannel = 'messages' | 'requests' | 'calls'
 
-/** Where a tapped notification leads: a message's conversation, or the message requests. */
-/** Where a tapped notification leads: its conversation, open on its message where it names one. */
+/**
+ * Where a tapped notification leads: its conversation, open on its message where it names one, or
+ * the message requests.
+ */
 export type NotificationTap =
   | { kind: 'conversation'; conversationId: string; messageId?: number | undefined }
   | { kind: 'requests' }

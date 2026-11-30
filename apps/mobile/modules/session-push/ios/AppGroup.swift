@@ -72,33 +72,15 @@ enum AppGroup {
     return words?[key] ?? deviceWords[key] ?? PushWordsGenerated.english[key] ?? ""
   }
 
-  /// The device's language's words: see `catalogueCode`.
+  /// The device's language's words, by the bridge's matching (`NotificationText.catalogueCode`).
   private static let deviceWords: [String: String] = {
     guard let preferred = Locale.preferredLanguages.first else { return [:] }
     let locale = Locale(identifier: preferred)
-    let code = catalogueCode(
+    let code = NotificationText.catalogueCode(
       language: locale.languageCode ?? "", region: locale.regionCode ?? "",
-      script: locale.scriptCode ?? "")
+      script: locale.scriptCode ?? "", codes: Array(PushWordsGenerated.codes))
     return code.flatMap(PushWordsGenerated.translated) ?? [:]
   }()
-
-  /// The catalogue's code for a device language, or nil where it has none: Chinese by its script,
-  /// the language with its region where the catalogue has that (`pt-BR`), Latin American Spanish
-  /// as `es-419`, then the language alone, then the language's one regional variant. Android's
-  /// push handler matches the same way (`PushStrings.kt`).
-  static func catalogueCode(language: String, region: String, script: String) -> String? {
-    let codes = PushWordsGenerated.codes
-    var candidates: [String] = []
-    if language == "zh" {
-      candidates.append(script == "Hant" || ["TW", "HK", "MO"].contains(region) ? "zh-TW" : "zh-CN")
-    }
-    if !region.isEmpty { candidates.append("\(language)-\(region)") }
-    if language == "es", !region.isEmpty, region != "ES" { candidates.append("es-419") }
-    candidates.append(language)
-    if let found = candidates.first(where: codes.contains) { return found }
-    let regional = codes.filter { $0.hasPrefix("\(language)-") }
-    return regional.count == 1 ? regional.first : nil
-  }
 
   static func setOpenConversation(_ id: String?) {
     if let id { defaults?.set(id, forKey: openConversationKey) } else {

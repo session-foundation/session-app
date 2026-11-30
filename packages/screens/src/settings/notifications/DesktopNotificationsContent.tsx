@@ -35,7 +35,7 @@ export function DesktopNotificationsContent(props: DesktopNotificationsContentPr
                 value={props.shown}
                 onValueChange={props.onShown}
                 accessibilityLabel={tr('sessionNotifications')}
-                testID={ELEMENT.notificationSettings.shown}
+                testID={ELEMENT.notificationSettings.shownSwitch}
               />
             }
             testID={ELEMENT.notificationSettings.shown}
@@ -56,7 +56,7 @@ export function DesktopNotificationsContent(props: DesktopNotificationsContentPr
                     value={props.audio}
                     onValueChange={props.onAudio}
                     accessibilityLabel={tr('notificationsSoundDesktop')}
-                    testID={ELEMENT.notificationSettings.audio}
+                    testID={ELEMENT.notificationSettings.audioSwitch}
                   />
                 }
                 testID={ELEMENT.notificationSettings.audio}

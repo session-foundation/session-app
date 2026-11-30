@@ -17,6 +17,7 @@
 #import "PushWords.generated.h"
 
 #include <oxenc/hex.h>
+#include <session_bridge/notification_text.hpp>
 #include <session_bridge/push_handler.hpp>
 #include <session_bridge/run_log.hpp>
 
@@ -29,6 +30,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace std::literals;
 namespace push = session::push;
@@ -132,34 +134,15 @@ NSUserDefaults* shared_defaults() {
     return group ? [[NSUserDefaults alloc] initWithSuiteName:group] : nil;
 }
 
-/// The catalogue's code for a device language, or nil where it has none, matched as the app's
-/// module matches it (`AppGroup.catalogueCode`).
+/// The catalogue's code for a device language, or nil where it has none, by the bridge's matching
+/// (`session_bridge::catalogue_code`), as the app's module and Android's push handler match.
 NSString* catalogue_code(NSString* language, NSString* region, NSString* script) {
-    NSDictionary* codes = push_words_by_locale();
-    NSMutableArray<NSString*>* candidates = [NSMutableArray array];
-    if ([language isEqualToString:@"zh"])
-        [candidates addObject:([script isEqualToString:@"Hant"] ||
-                                       [@[@"TW", @"HK", @"MO"] containsObject:region])
-                                      ? @"zh-TW"
-                                      : @"zh-CN"];
-    if (region.length)
-        [candidates addObject:[NSString stringWithFormat:@"%@-%@", language, region]];
-    if ([language isEqualToString:@"es"] && region.length && ![region isEqualToString:@"ES"])
-        [candidates addObject:@"es-419"];
-    [candidates addObject:language];
-    for (NSString* code in candidates)
-        if (codes[code])
-            return code;
-    NSString* prefix = [language stringByAppendingString:@"-"];
-    NSString* only = nil;
-    for (NSString* code in codes) {
-        if (![code hasPrefix:prefix])
-            continue;
-        if (only)
-            return nil;
-        only = code;
-    }
-    return only;
+    std::vector<std::string> codes;
+    for (NSString* code in push_words_by_locale())
+        codes.push_back(code.UTF8String);
+    auto found = session_bridge::catalogue_code(
+            language.UTF8String, region.UTF8String, script.UTF8String, codes);
+    return found ? ns(*found) : nil;
 }
 
 /// The device's language's words, for a push that arrives before the app has ever run.
@@ -239,12 +222,9 @@ std::optional<std::array<std::byte, 32>> database_key() {
     return std::nullopt;
 }
 
-NSString* attachment_word(const push::NotificationContent& c) {
-    if (c.attachments > 1)
-        return word(@"attachments");
-    if (!c.attachment)
-        return word(@"generic");
-    switch (*c.attachment) {
+/// The word for the kind of a message's first attachment, by its catalogue name.
+NSString* attachment_word(push::AttachmentKind kind) {
+    switch (kind) {
         case push::AttachmentKind::image: return word(@"image");
         case push::AttachmentKind::animated: return word(@"animated");
         case push::AttachmentKind::video: return word(@"video");
@@ -253,6 +233,10 @@ NSString* attachment_word(const push::NotificationContent& c) {
         case push::AttachmentKind::file: return word(@"file");
     }
     return word(@"generic");
+}
+
+std::string utf8(NSString* s) {
+    return s.UTF8String ? std::string{s.UTF8String} : std::string{};
 }
 
 /// The notification for what libsession decided about `message_id`, on the push's own content.
@@ -268,23 +252,30 @@ UNMutableNotificationContent* content_for(
     out.sound = chosen_sound();
     NSString* kind = @"generic";
     switch (c.kind) {
-        case push::NotificationContent::Kind::generic:
-            out.title = word(@"appName");
-            out.body = word(@"generic");
-            break;
-        case push::NotificationContent::Kind::message_request:
-            kind = @"message_request";
-            out.title = word(@"appName");
-            out.body = word(@"request");
-            break;
+        case push::NotificationContent::Kind::generic: break;
+        case push::NotificationContent::Kind::message_request: kind = @"message_request"; break;
         case push::NotificationContent::Kind::message:
             kind = @"message";
             // Mark read and Reply, registered by the app (SessionPushAppDelegateSubscriber.swift).
             out.categoryIdentifier = MESSAGE_CATEGORY;
-            out.title = c.sender ? ns(*c.sender) : word(@"appName");
-            out.body = c.body ? ns(*c.body) : attachment_word(c);
             break;
     }
+    session_bridge::NotificationWords words{
+            utf8(word(@"appName")),
+            utf8(word(@"generic")),
+            utf8(word(@"request")),
+            utf8(word(@"attachments")),
+            c.attachment ? std::optional<std::string>{utf8(attachment_word(*c.attachment))}
+                         : std::nullopt};
+    const bool request = c.kind == push::NotificationContent::Kind::message_request;
+    auto said = session_bridge::notification_text(
+            request ? std::string{"request"} : utf8(kind),
+            c.sender,
+            c.body,
+            static_cast<int>(c.attachments),
+            words);
+    out.title = ns(said.title);
+    out.body = ns(said.body);
     // What a tap opens: a message's conversation, which is its thread, on the message, or the
     // requests (see SessionPushAppDelegateSubscriber.swift). And its id, by which it is taken down
     // later: iOS names a push's notification itself, and an extension cannot rename it.

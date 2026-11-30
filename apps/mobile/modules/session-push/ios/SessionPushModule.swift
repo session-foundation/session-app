@@ -87,13 +87,21 @@ public class SessionPushModule: Module {
       guard let id = notification["id"] as? String else { return }
       let request = notification["kind"] as? String == "request"
       let content = UNMutableNotificationContent()
+      let said = NotificationText.titleAndBody(
+        kind: request ? "request" : "message",
+        sender: notification["sender"] as? String,
+        body: notification["body"] as? String,
+        attachments: notification["attachments"] as? Int ?? 0,
+        appName: AppGroup.word("appName"),
+        generic: AppGroup.word("generic"),
+        request: AppGroup.word("request"),
+        attachmentsWord: AppGroup.word("attachments"),
+        attachmentWord: (notification["attachment"] as? String).map(AppGroup.word))
+      content.title = said[0]
+      content.body = said[1]
       if request {
-        content.title = AppGroup.word("appName")
-        content.body = AppGroup.word("request")
         content.threadIdentifier = "message-requests"
       } else {
-        content.title = notification["sender"] as? String ?? AppGroup.word("appName")
-        content.body = notification["body"] as? String ?? Self.placeholder(notification)
         content.threadIdentifier = notification["conversationId"] as? String ?? ""
         content.categoryIdentifier = AppGroup.messageCategory
       }
@@ -205,10 +213,4 @@ public class SessionPushModule: Module {
     }
   }
 
-  /// What a message with no text says instead: its first attachment's kind.
-  private static func placeholder(_ notification: [String: Any]) -> String {
-    if (notification["attachments"] as? Int ?? 0) > 1 { return AppGroup.word("attachments") }
-    if let kind = notification["attachment"] as? String { return AppGroup.word(kind) }
-    return AppGroup.word("generic")
-  }
 }
