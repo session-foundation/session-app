@@ -306,6 +306,13 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
         init.password = *options.password;
     init.on_database_replaced = ::session_bridge_rn::forget_media;
 
+#ifdef __ANDROID__
+    // A push or a reply from a notification may have a Client of its own open on this database,
+    // and this one must not open beside it. Waited out on the JavaScript thread, which is not the
+    // one Android watches for a hang, and the app has nothing to draw until its Client is open.
+    // Held until the bridge is registered, so a push from then on is handled on it.
+    auto database = ::session_bridge_rn::lock_database();
+#endif
     _bridge = std::make_unique<::session_bridge::ClientBridge>(
             std::move(init), [sink = _sink](::session_bridge::Frame frame) {
                 // This runs on Core's loop. The frame is moved into the job and becomes a
@@ -517,6 +524,8 @@ void HybridSessionBridge::close() {
         _media->detach();
     }
 #ifdef __ANDROID__
+    // Held until the Client is destroyed, so a push arriving now does not open its own beside it.
+    auto database = _bridge ? ::session_bridge_rn::lock_database() : std::unique_lock<std::mutex>{};
     // Waits for a push being handled on the bridge, which the bridge must outlive.
     if (_bridge)
         ::session_bridge_rn::clear_push_bridge(_bridge.get());
