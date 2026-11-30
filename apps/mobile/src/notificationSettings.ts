@@ -42,8 +42,13 @@ interface NotificationAction {
   markRead: boolean
 }
 
-/** How long a reply is given to reach the swarm, inside the time iOS allows an action. */
-const REPLY_DEADLINE_MS = 20_000
+/**
+ * How long a reply is given to reach the swarm. iOS allows about 26 s from waking the app, and
+ * that also has to cover opening the database for the reply (about 2 s) and closing it after,
+ * which is sized to whatever is left (`closeTimings`). A reply still sending at the deadline is
+ * left to the close, which shows it as interrupted for a retry in the app.
+ */
+const REPLY_DEADLINE_MS = 12_000
 
 const SessionPush = requireOptionalNativeModule<SessionPushModule>('SessionPush')
 
