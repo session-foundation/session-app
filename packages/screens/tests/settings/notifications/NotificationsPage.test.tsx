@@ -51,6 +51,9 @@ describe('the Message delivery screen', () => {
     const props = draw()
     fireEvent.click(screen.getByRole('switch', { name: tr('runAppBackground') }))
     expect(props.onBackgroundActivity).toHaveBeenCalledOnce()
+    // One element each, so a driver addressing either finds only it.
+    screen.getByTestId(ELEMENT.notificationSettings.backgroundActivity)
+    screen.getByTestId(ELEMENT.notificationSettings.backgroundActivitySwitch)
   })
 
   it('leaves the battery exemption out for Instant and Only while open', () => {

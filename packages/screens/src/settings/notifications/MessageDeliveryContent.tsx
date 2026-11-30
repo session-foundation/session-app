@@ -82,7 +82,7 @@ export function MessageDeliveryContent(props: MessageDeliveryContentProps) {
                 // comes back.
                 onValueChange={props.onBackgroundActivity}
                 accessibilityLabel={tr('runAppBackground')}
-                testID={ELEMENT.notificationSettings.backgroundActivity}
+                testID={ELEMENT.notificationSettings.backgroundActivitySwitch}
               />
             }
             testID={ELEMENT.notificationSettings.backgroundActivity}

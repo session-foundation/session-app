@@ -78,7 +78,7 @@ export function MobileNotificationsContent(props: MobileNotificationsContentProp
               value={props.soundWhenOpen}
               onValueChange={props.onSoundWhenOpen}
               accessibilityLabel={tr('notificationsSoundDescription')}
-              testID={ELEMENT.notificationSettings.soundWhenOpen}
+              testID={ELEMENT.notificationSettings.soundWhenOpenSwitch}
             />
           }
           testID={ELEMENT.notificationSettings.soundWhenOpen}
