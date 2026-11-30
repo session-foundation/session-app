@@ -250,7 +250,7 @@ Session logs exported 2026-10-09 07:41:02Z (17:41 local, UTC+10:00)
   Memory
     Used           210 MB
     Available      1.9 GB
-  Notifications  fast mode, push token registered
+  Notifications  push service available
   Permissions
     Camera         granted
     Microphone     not asked

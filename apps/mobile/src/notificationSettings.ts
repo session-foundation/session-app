@@ -1,10 +1,10 @@
-import type { NotificationsPort } from '@session/app'
 import type { IncomingNotification, SessionClient } from '@session/client'
 import type { SessionStore } from '@session/state'
 import { type EventSubscription, requireOptionalNativeModule } from 'expo'
 import { Linking } from 'react-native'
 
 import type { WhileOpen } from './backgroundClose'
+import type { NotificationSettings } from './notificationSettings.types'
 
 /** What a tap is led through; see `holdTapsUntilOpen`. */
 let openForTaps: WhileOpen = (run) => run()
@@ -54,23 +54,6 @@ interface NotificationSoundsModule {
 /** `modules/notification-sounds`, which bundles legacy iOS's sounds. */
 const NotificationSounds =
   requireOptionalNativeModule<NotificationSoundsModule>('NotificationSounds')
-
-type NotificationSettings = Pick<
-  NotificationsPort,
-  | 'soundWhenOpenDefault'
-  | 'notificationsAllowed'
-  | 'openSettings'
-  | 'openChannelSettings'
-  | 'backgroundActivity'
-  | 'backgroundRefreshOn'
-  | 'playSound'
-  | 'preview'
-  | 'onTap'
-  | 'post'
-  | 'remove'
-  | 'setBadgeCount'
-  | 'requestPermission'
->
 
 /** iOS's part of the Notifications page, through `modules/session-push`. */
 export const notificationSettings: NotificationSettings = {

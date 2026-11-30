@@ -98,10 +98,6 @@ export class FakeSessionClient implements SessionClient {
   private closed = false
   /** Where `closeClient` is, as the real bridge tracks it: see `closeClient` in the protocol. */
   private background: 'open' | 'waiting' | 'closed' = 'open'
-  /** This device's push subscription, as the push server holds it. */
-  private pushSubscription: { service: PushService; token: string; atMs: number } | null = null
-  /** As libsession's local settings default it: legacy iOS's Note. */
-  private notificationSound: NotificationSound = 'note'
   /** Settles a close that is waiting, as a reopen does; set only while one waits. */
   private cancelClose: (() => void) | null = null
   /** The close the scheduled checks belong to, so a stale check cannot settle a later close. */
@@ -182,7 +178,7 @@ export class FakeSessionClient implements SessionClient {
       return Promise.reject(new SessionClientError('no network or no account'))
     // As libsession decides: sent when there is none, when it differs, or once it is a day old.
     const now = this.world.now()
-    const recorded = this.pushSubscription
+    const recorded = this.account.pushSubscription
     const unchanged =
       force !== true &&
       recorded !== null &&
@@ -190,7 +186,7 @@ export class FakeSessionClient implements SessionClient {
       recorded.token === token &&
       now - recorded.atMs < PUSH_RENEW_AFTER_MS
     if (unchanged) return Promise.resolve(false)
-    this.pushSubscription = { service, token, atMs: now }
+    this.account.pushSubscription = { service, token, atMs: now }
     return Promise.resolve(true)
   }
 
@@ -202,7 +198,7 @@ export class FakeSessionClient implements SessionClient {
 
   clearPushToken(): Promise<void> {
     this.assertOpen()
-    this.pushSubscription = null
+    this.account.pushSubscription = null
     return Promise.resolve()
   }
 
@@ -228,13 +224,13 @@ export class FakeSessionClient implements SessionClient {
   getNotificationSound(): Promise<NotificationSound> {
     this.assertOpen()
     if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
-    return Promise.resolve(this.notificationSound)
+    return Promise.resolve(this.account.notificationSound)
   }
 
   setNotificationSound(sound: NotificationSound): Promise<void> {
     this.assertOpen()
     if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
-    this.notificationSound = sound
+    this.account.notificationSound = sound
     return Promise.resolve()
   }
 

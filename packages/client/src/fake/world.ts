@@ -42,7 +42,9 @@ import {
   type NetworkStatus,
   type NotificationAttachment,
   type NotificationContent,
+  type NotificationSound,
   type OutgoingAttachment,
+  type PushService,
   type QuotedMessage,
   type Reply,
   type RouterKind,
@@ -408,6 +410,10 @@ export class FakeAccount {
   private readonly placed = new Map<ConversationId, ConversationList>()
   /** What notifications show, as libsession's local settings hold it. */
   notificationContent: NotificationContent = 'nameAndContent'
+  /** As libsession's local settings default it: legacy iOS's Note. */
+  notificationSound: NotificationSound = 'note'
+  /** This device's push subscription, as libsession records it in the account's database. */
+  pushSubscription: { service: PushService; token: string; atMs: number } | null = null
   /** Notifications shown and not yet taken down, by id, with the conversation and message. */
   private readonly shownNotifications = new Map<
     string,
@@ -540,6 +546,18 @@ export class FakeAccount {
     this.conversations.clear()
     this.placed.clear()
     this.prefs.clear()
+    // Kept in the database in the real bridge too, so they go with it.
+    this.notificationContent = 'nameAndContent'
+    this.notificationSound = 'note'
+    this.pushSubscription = null
+    this.notifyHorizon = null
+    this.shownNotifications.clear()
+    this.requestsNotified.clear()
+    // Held in memory by the real bridge, which reports none once the unread messages are gone.
+    if (this.badge !== 0) {
+      this.badge = 0
+      this.emit({ type: 'badge', count: 0 })
+    }
   }
 
   /** Approved conversations, ordered the way the app shows them. */

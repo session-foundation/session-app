@@ -1,7 +1,7 @@
 import { emptyState, type SessionState } from '@session/state'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { PushInstallMarker, PushTokenSource } from '#src/ports'
+import type { DeliveryModeOffer, PushInstallMarker, PushTokenSource } from '#src/ports'
 import { followPushRegistration } from '#src/pushRegistration'
 
 /** A store holding just enough state, whose changes are made by the test. */
@@ -23,10 +23,19 @@ function stateStore(initial: Partial<SessionState>) {
 
 const ACCOUNT = { haveAccount: true, networkAttached: true } as SessionState['account']
 
+/** An Android device where Instant can be used, so every mode is offered. */
+const INSTANT_USABLE: readonly DeliveryModeOffer[] = [
+  { mode: 'instant', unavailable: null },
+  { mode: 'always-connected', unavailable: null },
+  { mode: 'periodic', unavailable: null },
+  { mode: 'while-open', unavailable: null },
+]
+
 function harness(
   initial: Partial<SessionState>,
   token = 'token-1',
   marker: PushInstallMarker | null = null,
+  offers: readonly DeliveryModeOffer[] = INSTANT_USABLE,
 ) {
   const store = stateStore(initial)
   let changed: () => void = () => {}
@@ -48,7 +57,7 @@ function harness(
     active = listener
     return () => {}
   }
-  followPushRegistration({ store, client, source, marker, onActive, log })
+  followPushRegistration({ store, client, source, offers, marker, onActive, log })
   return { store, tokenOf, client, log, tokenChanged: () => changed(), comeToFront: () => active() }
 }
 
@@ -56,6 +65,16 @@ function harness(
 const drain = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('keeping the push subscription in step with the notification mode', () => {
+  it('removes the subscription when the stored Instant cannot be used here', async () => {
+    const { client } = harness({ account: ACCOUNT, deliveryMode: 'instant' }, 'token-1', null, [
+      { mode: 'instant', unavailable: 'device' },
+      ...INSTANT_USABLE.slice(1),
+    ])
+    await drain()
+    expect(client.setPushToken).not.toHaveBeenCalled()
+    expect(client.clearPushToken).toHaveBeenCalledTimes(1)
+  })
+
   it('subscribes with Instant once there is an account and a network', async () => {
     const { store, client } = harness({ account: ACCOUNT, deliveryMode: 'instant' })
     await drain()

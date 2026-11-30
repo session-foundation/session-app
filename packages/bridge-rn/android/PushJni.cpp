@@ -106,7 +106,8 @@ jobject outcome(JNIEnv* env, const session_bridge::PushResult& r) {
 }  // namespace
 
 /// Handles one push: on the app's own Client when the app is running with its database open, and
-/// otherwise on a Client opened for it from `dbPath` with `keyHex`. `openConversation` is the one
+/// otherwise on a Client opened for it from `dbPath` with `keyHex`, holding `lock_database` so that
+/// the app cannot open its own beside it. `openConversation` is the one
 /// on screen, which gets no notification. Blocks until done.
 extern "C" JNIEXPORT jobject JNICALL Java_org_getsession_push_PushNative_handle(
         JNIEnv* env,
@@ -130,6 +131,17 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_getsession_push_PushNative_handle(
                 open ? std::optional<std::string_view>{*open} : std::nullopt,
                 session_bridge::PUSH_DEADLINE,
                 log_line);
+        std::unique_lock<std::mutex> database;
+        if (!result) {
+            database = session_bridge_rn::lock_database();
+            // The app's bridge may have opened while this waited, and is then the one to use.
+            result = session_bridge_rn::handle_push_on_app_bridge(
+                    enc,
+                    me,
+                    open ? std::optional<std::string_view>{*open} : std::nullopt,
+                    session_bridge::PUSH_DEADLINE,
+                    log_line);
+        }
         if (result) {
             log_line("handled on the app's Client");
         } else {
@@ -181,7 +193,7 @@ jobject action_outcome(JNIEnv* env, const session_bridge::ActionResult& r) {
 
 /// Carries out a notification's action: marks `conversation` read, and sends `reply` there when it
 /// is not null. On the app's own Client when it is open, otherwise on one opened from `dbPath` with
-/// `keyHex`, as a push is. Blocks until done or the deadline.
+/// `keyHex` under `lock_database`, as a push is. Blocks until done or the deadline.
 extern "C" JNIEXPORT jobject JNICALL Java_org_getsession_push_PushNative_act(
         JNIEnv* env,
         jclass,
@@ -200,6 +212,13 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_getsession_push_PushNative_act(
     try {
         result = session_bridge_rn::act_on_app_bridge(
                 action, session_bridge::ACTION_DEADLINE, log_line);
+        std::unique_lock<std::mutex> database;
+        if (!result) {
+            database = session_bridge_rn::lock_database();
+            // The app's bridge may have opened while this waited, and is then the one to use.
+            result = session_bridge_rn::act_on_app_bridge(
+                    action, session_bridge::ACTION_DEADLINE, log_line);
+        }
         if (!result) {
             const auto hex = text(env, key_hex);
             if (hex.size() != 64 || !oxenc::is_hex(hex)) {

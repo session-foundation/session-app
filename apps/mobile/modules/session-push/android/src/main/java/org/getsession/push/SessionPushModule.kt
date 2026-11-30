@@ -83,11 +83,11 @@ class SessionPushModule : Module() {
 
     /** A notification for a message that arrived while the app is open. */
     Function("post") { notification: Map<String, Any?> ->
-      appContext.reactContext?.let { PushMessages.postIncoming(it, notification) }
+      appContext.reactContext?.let { PushMessages.postIncomingLater(it, notification) }
     }
 
     Function("remove") { ids: List<String> ->
-      appContext.reactContext?.let { PushMessages.remove(it, ids) }
+      appContext.reactContext?.let { PushMessages.removeLater(it, ids) }
     }
 
     Function("preview") { title: String, body: String ->

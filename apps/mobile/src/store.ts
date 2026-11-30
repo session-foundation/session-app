@@ -1,4 +1,5 @@
 import {
+  deliveryOffers,
   followFlagToggles,
   followNotificationPermission,
   followNotifications,
@@ -204,6 +205,7 @@ export const storePromise = openTransportOrRefusal().then((transport) => {
       parseNetworkName(process.env['EXPO_PUBLIC_SESSION_NETID']) === 'mainnet'
         ? requirePorts().notifications.pushTokens
         : null,
+    offers: deliveryOffers(requirePorts().notifications),
     marker: requirePorts().notifications.pushInstallMarker,
     onActive: (listener) => {
       const subscription = AppState.addEventListener('change', (state) => {
