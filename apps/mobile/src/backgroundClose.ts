@@ -50,8 +50,9 @@ export interface BackgroundCloseDeps {
   /** Calls back with each change of the app's state: `background`, `active`, and the others. */
   onAppStateChange: (listener: (state: string) => void) => void
   /**
-   * The app's state at the start: `background` when iOS launched it to carry out a notification's
-   * action, which closes the database again once the action is over.
+   * The app's state when this is attached, taken as its first change: an app that left the screen
+   * before then sends no change until it comes back. `background` too when iOS launched it to
+   * carry out a notification's action, which then runs before the close, as any work does.
    */
   initialState: string
   /**
@@ -143,7 +144,7 @@ export interface OpenHolds {
  */
 export function closeClientInBackground(deps: BackgroundCloseDeps): OpenHolds {
   const { client, log } = deps
-  let inBackground = deps.initialState === 'background'
+  let inBackground = false
   /** The close under way, or the last one, settled or not. */
   let closing: Promise<unknown> = Promise.resolve()
   /** The reopen under way, or the last one: a close after a quick return waits for it too. */
@@ -197,7 +198,7 @@ export function closeClientInBackground(deps: BackgroundCloseDeps): OpenHolds {
     })
   }
 
-  deps.onAppStateChange((state) => {
+  const onState = (state: string) => {
     if (state === 'background' && !inBackground) {
       inBackground = true
       void client
@@ -236,7 +237,9 @@ export function closeClientInBackground(deps: BackgroundCloseDeps): OpenHolds {
       }
       for (const go of waitingForFront.splice(0)) go()
     }
-  })
+  }
+  deps.onAppStateChange(onState)
+  onState(deps.initialState)
 
   const onceInFront: WhileOpen = (run) =>
     new Promise((resolve, reject) => {

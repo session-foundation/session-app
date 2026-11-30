@@ -110,6 +110,13 @@ describe('closing the database in the background', () => {
     expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS)
   })
 
+  it('closes for an app that left the screen before it was attached', async () => {
+    const { deps } = harness('background')
+    expect(deps.client.setReceiving).toHaveBeenCalledWith(false)
+    await drain()
+    expect(deps.client.closeClient).toHaveBeenCalledTimes(1)
+  })
+
   it('logs what a close lost at error level', async () => {
     const { deps, log, to } = harness()
     deps.client.closeClient.mockResolvedValueOnce({
