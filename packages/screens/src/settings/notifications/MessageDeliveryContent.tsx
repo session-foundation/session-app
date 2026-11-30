@@ -63,6 +63,7 @@ export function MessageDeliveryContent(props: MessageDeliveryContentProps) {
                 <RadioIndicator selected={offer.mode === props.selected} disabled={!usable} />
               }
               disabled={!usable}
+              checked={offer.mode === props.selected}
               onPress={() => props.onSelect(offer.mode)}
               testID={ELEMENT.notificationSettings.deliveryOption(offer.mode)}
             />

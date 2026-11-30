@@ -19,10 +19,10 @@ export interface PressAreaProps {
   /** Already worded, for what a press does, said after the name. */
   accessibilityHint?: string | undefined
   /**
-   * `switch` for a control that flips between two values, announced with `checked` as its state.
-   * A button otherwise.
+   * `switch` for a control that flips between two values, and `radio` for one of a set of choices,
+   * each announced with `checked` as its state. A button otherwise.
    */
-  role?: 'button' | 'switch'
+  role?: 'button' | 'switch' | 'radio'
   checked?: boolean
   /**
    * How the keyboard's focus ring is drawn round the control. Web only: the shape is the child's,
