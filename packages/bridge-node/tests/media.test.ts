@@ -337,7 +337,7 @@ describeAddon('addon', () => {
       source.fetchRendition(unhashed),
     ]
     const before = Array.from({ length: 25 }).flatMap(ask)
-    const closing = client.closeClient(0, 15_000)
+    const closing = client.closeClient(0)
     const settling = Promise.allSettled([...before, ...Array.from({ length: 25 }).flatMap(ask)])
     expect((await closing).closed).toBe(true)
 

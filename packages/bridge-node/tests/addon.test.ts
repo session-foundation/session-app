@@ -703,8 +703,6 @@ describeEcho('the generated converters', () => {
           waitedMs: 9_999.5,
           closeMs: 2_161.25,
           outboundBusy: true,
-          interrupted: true,
-          interruptedForReopen: true,
         },
       },
     },
