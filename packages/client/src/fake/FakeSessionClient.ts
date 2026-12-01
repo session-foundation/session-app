@@ -121,10 +121,9 @@ export class FakeSessionClient implements SessionClient {
       throw new SessionClientError(CLOSED_IN_BACKGROUND, CLIENT_CLOSED)
   }
 
-  async closeClient(waitMs: number, interruptMs: number): Promise<ClientClosed> {
+  async closeClient(waitMs: number): Promise<ClientClosed> {
     this.assertOpen()
-    if (!(waitMs >= 0) || !(interruptMs >= 0))
-      throw new SessionClientError('closeClient: waitMs and interruptMs must not be negative')
+    if (!(waitMs >= 0)) throw new SessionClientError('closeClient: waitMs must not be negative')
     if (this.background !== 'open')
       throw new SessionClientError('closeClient: the client is already closing')
     this.background = 'waiting'
@@ -149,25 +148,9 @@ export class FakeSessionClient implements SessionClient {
     })
     const waitedMs = this.world.now() - startedAt
     const outboundBusy = this.account.outboundBusy()
-    if (cancelled)
-      return {
-        closed: false,
-        waitedMs,
-        closeMs: 0,
-        outboundBusy,
-        interrupted: false,
-        interruptedForReopen: false,
-      }
+    if (cancelled) return { closed: false, waitedMs, closeMs: 0, outboundBusy }
     this.background = 'closed'
-    // The fake runs no SQL that could still be going, so nothing is ever interrupted.
-    return {
-      closed: true,
-      waitedMs,
-      closeMs: 0,
-      outboundBusy,
-      interrupted: false,
-      interruptedForReopen: false,
-    }
+    return { closed: true, waitedMs, closeMs: 0, outboundBusy }
   }
 
   setPushToken(service: PushService, token: string, force?: boolean): Promise<boolean> {

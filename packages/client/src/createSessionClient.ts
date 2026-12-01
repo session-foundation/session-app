@@ -243,9 +243,9 @@ export function createSessionClient(transport: BridgeTransport): SessionClient {
     async setPollInterval(intervalMs): Promise<void> {
       await call({ type: 'setPollInterval', intervalMs })
     },
-    async closeClient(waitMs, interruptMs): Promise<ClientClosed> {
+    async closeClient(waitMs): Promise<ClientClosed> {
       const { type: _type, ...closed } = resultOf(
-        await call({ type: 'closeClient', waitMs, interruptMs }),
+        await call({ type: 'closeClient', waitMs }),
         'clientClosed',
       )
       return closed
