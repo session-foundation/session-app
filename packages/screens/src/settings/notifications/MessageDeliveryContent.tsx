@@ -52,9 +52,7 @@ export function MessageDeliveryContent(props: MessageDeliveryContentProps) {
               subtitle={description}
               note={
                 !usable && offer.mode === props.stored
-                  ? PENDING_COPY.deliveryChosenUnavailable(
-                      deliveryModeTitle(props.selected, props.pushService),
-                    )
+                  ? PENDING_COPY.deliveryChosenUnavailable
                   : offer.mode === 'instant' && usable
                     ? PENDING_COPY.deliveryInstantCommunities
                     : undefined

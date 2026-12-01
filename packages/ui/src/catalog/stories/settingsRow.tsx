@@ -63,6 +63,15 @@ export const settingsRow = defineStory<SettingsRowProps | NoteVariant>({
       subtitle: 'Instant. Apple learns when a message arrives, not who sent it or what it says.',
       note: 'Community messages arrive with periodic checks.',
     },
+    // A choice that cannot be used, with a note: the note keeps its colour while the rest dims.
+    disabledWithNote: {
+      ...ROW,
+      testID: 'catalog-settings-row-disabled-note',
+      label: 'Push notifications',
+      subtitle: "Push notifications aren't included in this build.",
+      note: "You chose this, but it can't be used here.",
+      disabled: true,
+    },
     // A developer setting: an explanation in paragraphs, then how it stands, a line under it.
     details: {
       testID: 'catalog-settings-row-details',
