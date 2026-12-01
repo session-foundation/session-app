@@ -681,8 +681,6 @@ struct Codec<::session_bridge::ClientClosedResult> {
         obj.Set("waitedMs", Codec<double>::to(env, value.waited_ms));
         obj.Set("closeMs", Codec<double>::to(env, value.close_ms));
         obj.Set("outboundBusy", Codec<bool>::to(env, value.outbound_busy));
-        obj.Set("interrupted", Codec<bool>::to(env, value.interrupted));
-        obj.Set("interruptedForReopen", Codec<bool>::to(env, value.interrupted_for_reopen));
         return obj;
     }
     static ::session_bridge::ClientClosedResult from(const Napi::Value& value, std::string_view where) {
@@ -691,9 +689,7 @@ struct Codec<::session_bridge::ClientClosedResult> {
                 Codec<bool>::from(obj.Get("closed"), "ClientClosedResult.closed"),
                 Codec<double>::from(obj.Get("waitedMs"), "ClientClosedResult.waitedMs"),
                 Codec<double>::from(obj.Get("closeMs"), "ClientClosedResult.closeMs"),
-                Codec<bool>::from(obj.Get("outboundBusy"), "ClientClosedResult.outboundBusy"),
-                Codec<bool>::from(obj.Get("interrupted"), "ClientClosedResult.interrupted"),
-                Codec<bool>::from(obj.Get("interruptedForReopen"), "ClientClosedResult.interruptedForReopen"));
+                Codec<bool>::from(obj.Get("outboundBusy"), "ClientClosedResult.outboundBusy"));
     }
 };
 
@@ -1865,14 +1861,12 @@ struct Codec<::session_bridge::CloseClientCommand> {
         Napi::Object obj = Napi::Object::New(env);
         obj.Set("type", Napi::String::New(env, ::session_bridge::CloseClientCommand::type_tag.data(), ::session_bridge::CloseClientCommand::type_tag.size()));
         obj.Set("waitMs", Codec<double>::to(env, value.wait_ms));
-        obj.Set("interruptMs", Codec<double>::to(env, value.interrupt_ms));
         return obj;
     }
     static ::session_bridge::CloseClientCommand from(const Napi::Value& value, std::string_view where) {
         Napi::Object obj = object(value, where);
         return ::session_bridge::CloseClientCommand(
-                Codec<double>::from(obj.Get("waitMs"), "CloseClientCommand.waitMs"),
-                Codec<double>::from(obj.Get("interruptMs"), "CloseClientCommand.interruptMs"));
+                Codec<double>::from(obj.Get("waitMs"), "CloseClientCommand.waitMs"));
     }
 };
 
