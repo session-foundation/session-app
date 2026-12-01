@@ -239,9 +239,9 @@ export type Command =
   | { type: 'pollOnce' }
   /**
    * Closes the database before the OS suspends the process: destroys the Client once it has no
-   * outbound work left or after `waitMs`, whichever is first. If destroying it is still not done
-   * `interruptMs` after the command, the database's SQL is interrupted so that it can finish, and
-   * whatever statement was running is rolled back.
+   * outbound work left or after `waitMs`, whichever is first. Destroying it waits for whatever SQL
+   * Core is running, which is never interrupted: a statement that runs that long is a bug to find,
+   * and iOS's crash report for the kill is how it is found.
    *
    * For iOS, which kills a suspended app holding a lock on a file in its shared container
    * (0xdead10cc), and the database is in the app group so the notification extension can open
@@ -249,7 +249,7 @@ export type Command =
    * destroying, every request but `reopenClient` is refused at once rather than left waiting.
    * Answers `clientClosed`.
    */
-  | { type: 'closeClient'; waitMs: number; interruptMs: number }
+  | { type: 'closeClient'; waitMs: number }
   /**
    * Undoes `closeClient`: cancels it while it is still waiting for outbound work, or builds the
    * Client again and attaches its network once it has closed. Answers `ok` when the Client is
@@ -513,10 +513,8 @@ export type Result =
   /**
    * How `closeClient` went. `closed` is false when `reopenClient` cancelled it while it waited.
    * `waitedMs` is how long it waited for outbound work, `closeMs` how long destroying the Client
-   * took, `outboundBusy` whether outbound work was still in flight when it did -- a send that will
-   * show as interrupted when the Client is back -- and `interrupted` whether the database's SQL had
-   * to be interrupted. `interruptedForReopen`: interrupted early, because `reopenClient` came while
-   * the Client was being destroyed and the app was in front again.
+   * took, and `outboundBusy` whether outbound work was still in flight when it did: a send that
+   * will show as interrupted when the Client is back.
    */
   | {
       type: 'clientClosed'
@@ -524,8 +522,6 @@ export type Result =
       waitedMs: number
       closeMs: number
       outboundBusy: boolean
-      interrupted: boolean
-      interruptedForReopen: boolean
     }
   /** The answer to a seed read once the recovery password is hidden: see `hideRecoveryPassword`. */
   | { type: 'seedHidden' }

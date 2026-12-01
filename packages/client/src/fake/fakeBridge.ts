@@ -205,7 +205,7 @@ const handlers: { [K in Command['type']]: Handler<K> } = {
   },
   closeClient: async (client, cmd) => ({
     type: 'clientClosed',
-    ...(await client.closeClient(cmd.waitMs, cmd.interruptMs)),
+    ...(await client.closeClient(cmd.waitMs)),
   }),
   reopenClient: async (client) => {
     await client.reopenClient()

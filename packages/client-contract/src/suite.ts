@@ -1095,16 +1095,15 @@ export function runSessionClientContract(
       const before = await alice.getAccountInfo()
 
       // Nothing outbound, so nothing to wait for.
-      const closed = await alice.closeClient(10_000, 15_000)
+      const closed = await alice.closeClient(10_000)
       expect(closed.closed).toBe(true)
       expect(closed.outboundBusy).toBe(false)
-      expect(closed.interrupted).toBe(false)
 
       // Refused rather than left waiting: the app may still be asking things as it goes.
       expect((await failure(() => alice.getAccountInfo())) instanceof SessionClientError).toBe(true)
-      expect(
-        (await failure(() => alice.closeClient(10_000, 15_000))) instanceof SessionClientError,
-      ).toBe(true)
+      expect((await failure(() => alice.closeClient(10_000))) instanceof SessionClientError).toBe(
+        true,
+      )
 
       await alice.reopenClient()
       expect((await alice.getAccountInfo()).sessionId).toBe(before.sessionId)
@@ -1118,7 +1117,7 @@ export function runSessionClientContract(
       // Onboarding is where the app spends its first background trip: somebody looks away while
       // choosing a name, and the account has to be made on the Client built on return.
       const { client } = await harness.newcomer()
-      expect((await client.closeClient(10_000, 15_000)).closed).toBe(true)
+      expect((await client.closeClient(10_000)).closed).toBe(true)
       await client.reopenClient()
 
       await client.createAccount()
@@ -1133,7 +1132,7 @@ export function runSessionClientContract(
       const { alice, bobId } = await harness.friends()
       await alice.sendMessage(bobId, { body: 'still going' })
 
-      const closing = alice.closeClient(10_000, 15_000)
+      const closing = alice.closeClient(10_000)
       // Working while it waits, but nothing may replace the Client the close is waiting on.
       expect((await alice.getConversations()).some((c) => c.id === bobId)).toBe(true)
       expect((await failure(() => alice.discardAccount())) instanceof SessionClientError).toBe(true)
@@ -1151,7 +1150,7 @@ export function runSessionClientContract(
       const { alice, bobId } = await harness.friends()
       await alice.sendMessage(bobId, { body: 'cut off' })
 
-      const closed = await alice.closeClient(0, 15_000)
+      const closed = await alice.closeClient(0)
       expect(closed.closed).toBe(true)
       await alice.reopenClient()
 
@@ -1162,15 +1161,10 @@ export function runSessionClientContract(
       expect(['interrupted', 'sent', 'failed']).toContain(cutOff?.sendState)
     })
 
-    it('refuses a negative wait or interrupt', async () => {
+    it('refuses a negative wait', async () => {
       const { alice } = await harness.friends()
-      for (const [waitMs, interruptMs] of [
-        [-1, 15_000],
-        [10_000, -1],
-      ] as const) {
-        const error = await failure(() => alice.closeClient(waitMs, interruptMs))
-        expect(error instanceof SessionClientError).toBe(true)
-      }
+      const error = await failure(() => alice.closeClient(-1))
+      expect(error instanceof SessionClientError).toBe(true)
       // Refused before it began, so the client is open as before.
       await alice.getAccountInfo()
     })
