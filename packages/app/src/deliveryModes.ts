@@ -13,14 +13,27 @@ export function deliveryOffers(notifications: NotificationsPort): readonly Deliv
   )
 }
 
-/** The first mode that can be used, which is the recommended one; null when none can. */
+/**
+ * Modes that ask the person for more than the notification permission every mode asks for:
+ * Always connected keeps a service running, which Android has the person allow.
+ */
+const ASKS_MORE: readonly DeliveryMode[] = ['always-connected']
+
+/**
+ * The first mode that can be used without asking the person for more (`ASKS_MORE`), which is the
+ * recommended one; null when none can.
+ */
 export function recommendedMode(offers: readonly DeliveryModeOffer[]): DeliveryMode | null {
-  return offers.find((offer) => offer.unavailable === null)?.mode ?? null
+  return (
+    offers.find((offer) => offer.unavailable === null && !ASKS_MORE.includes(offer.mode))?.mode ??
+    null
+  )
 }
 
 /**
  * The mode the app acts on and shows as chosen: the stored choice where it can be used here, and
- * otherwise the recommended one, or Only while open where nothing else can be used. Null before
+ * otherwise the recommended one, which asks nothing more of the person, or Only while open where
+ * nothing else can be used. Null before
  * there is a choice, and the stored choice as it is where no modes are offered at all.
  *
  * The stored choice is never replaced, so it applies again once it can be used. That happens only

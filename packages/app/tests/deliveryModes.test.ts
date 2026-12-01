@@ -12,8 +12,12 @@ const NO_PUSH: readonly DeliveryModeOffer[] = [
 ]
 
 describe('the delivery modes as offered', () => {
-  it('recommends the first that can be used', () => {
-    expect(recommendedMode(NO_PUSH)).toBe('always-connected')
+  it('recommends the first that can be used without asking for more', () => {
+    expect(recommendedMode([{ mode: 'instant', unavailable: null }, ...NO_PUSH.slice(1)])).toBe(
+      'instant',
+    )
+    // Always connected needs the person to allow a running service, so Periodic comes first.
+    expect(recommendedMode(NO_PUSH)).toBe('periodic')
     expect(recommendedMode([{ mode: 'instant', unavailable: 'device' }])).toBeNull()
   })
 
@@ -22,7 +26,7 @@ describe('the delivery modes as offered', () => {
   })
 
   it('falls back to the recommended mode for one that cannot', () => {
-    expect(effectiveDeliveryMode('instant', NO_PUSH)).toBe('always-connected')
+    expect(effectiveDeliveryMode('instant', NO_PUSH)).toBe('periodic')
     // Always connected is Android's, so a choice carried to iOS is not offered at all.
     expect(
       effectiveDeliveryMode('always-connected', [
