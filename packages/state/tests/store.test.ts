@@ -615,7 +615,7 @@ describe('the Client closed for the background (iOS)', () => {
     const client = clients['Alice']
     if (!client) throw new Error('fixture did not produce a client')
     const store = createSessionStore(client)
-    await client.closeClient(0, 0)
+    await client.closeClient(0)
 
     await store.actions.start()
     expect(store.getState().startupError).toBeNull()

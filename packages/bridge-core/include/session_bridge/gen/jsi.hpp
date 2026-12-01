@@ -651,9 +651,7 @@ struct JSIConverter<::session_bridge::ClientClosedResult> final {
                 JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "closed"))),
                 JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "waitedMs"))),
                 JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "closeMs"))),
-                JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "outboundBusy"))),
-                JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "interrupted"))),
-                JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "interruptedForReopen"))));
+                JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "outboundBusy"))));
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const ::session_bridge::ClientClosedResult& arg) {
         jsi::Object obj(runtime);
@@ -662,8 +660,6 @@ struct JSIConverter<::session_bridge::ClientClosedResult> final {
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "waitedMs"), JSIConverter<double>::toJSI(runtime, arg.waited_ms));
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "closeMs"), JSIConverter<double>::toJSI(runtime, arg.close_ms));
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "outboundBusy"), JSIConverter<bool>::toJSI(runtime, arg.outbound_busy));
-        obj.setProperty(runtime, PropNameIDCache::get(runtime, "interrupted"), JSIConverter<bool>::toJSI(runtime, arg.interrupted));
-        obj.setProperty(runtime, PropNameIDCache::get(runtime, "interruptedForReopen"), JSIConverter<bool>::toJSI(runtime, arg.interrupted_for_reopen));
         return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -1941,14 +1937,12 @@ struct JSIConverter<::session_bridge::CloseClientCommand> final {
     static inline ::session_bridge::CloseClientCommand fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
         jsi::Object obj = arg.asObject(runtime);
         return ::session_bridge::CloseClientCommand(
-                JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "waitMs"))),
-                JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "interruptMs"))));
+                JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "waitMs"))));
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const ::session_bridge::CloseClientCommand& arg) {
         jsi::Object obj(runtime);
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "type"), ::session_bridge::ascii(runtime, ::session_bridge::CloseClientCommand::type_tag));
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "waitMs"), JSIConverter<double>::toJSI(runtime, arg.wait_ms));
-        obj.setProperty(runtime, PropNameIDCache::get(runtime, "interruptMs"), JSIConverter<double>::toJSI(runtime, arg.interrupt_ms));
         return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
