@@ -81,6 +81,7 @@ export interface SettingsRowProps {
   /**
    * An aside after the subtitle, a blank line below it and in the secondary text colour: something
    * worth knowing about the row that is not part of what it does, as Instant's word on communities.
+   * Drawn the same on a disabled row.
    */
   note?: string | undefined
   /**
@@ -342,7 +343,9 @@ function RowContent({
             >
               {subtitle}
               {note === undefined ? null : (
-                <Text size="$label" color={disabled ? '$textDisabled' : '$textSecondary'}>
+                // Not dimmed with a disabled row: a note says something worth reading about the row
+                // whether or not it can be used, as why a choice that cannot be used is not in use.
+                <Text size="$label" color="$textSecondary">
                   {`\n\n${note}`}
                 </Text>
               )}
