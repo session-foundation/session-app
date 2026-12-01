@@ -1002,7 +1002,7 @@ export function runSessionClientContract(
       await alice.setReceiving(false)
       await alice.setReceiving(true)
 
-      await alice.closeClient(10_000, 15_000)
+      await alice.closeClient(10_000)
       expect(await failure(() => alice.setReceiving(true))).toBeDefined()
       await alice.reopenClient()
       await alice.setReceiving(true)
