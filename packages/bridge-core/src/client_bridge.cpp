@@ -460,8 +460,8 @@ struct ClientBridge::Impl {
     enum class Background { open, waiting, destroying, closed };
     Background background = Background::open;
     /// Held by every request and media fetch while it reads `client`, and by the close while it
-    /// moves between states. Never held while the Client is destroyed, which can take until the
-    /// interrupt: a request then is refused rather than left waiting on the caller's thread.
+    /// moves between states. Never held while the Client is destroyed, which waits for whatever SQL
+    /// Core is running: a request then is refused rather than left waiting on the caller's thread.
     /// Recursive, so a sink that answers synchronously and is asked again from there cannot
     /// deadlock against itself.
     std::recursive_mutex client_lock;
@@ -537,18 +537,6 @@ struct ClientBridge::Impl {
         for (auto& [key, fail] : cut_off)
             fail();
     }
-    /// What a destroy for the background is waiting on, shared with its watchdog: whether it is
-    /// done, and whether its SQL was interrupted, at the deadline or because the app came back.
-    struct CloseWatch {
-        std::mutex m;
-        std::condition_variable cv;
-        bool done = false;
-        bool interrupted = false;
-        bool for_reopen = false;
-        std::shared_ptr<sqlite::InterruptHandle> handle;
-    };
-    /// The destroy under way, if any. Under `client_lock`.
-    std::shared_ptr<CloseWatch> close_watch;
 
     explicit Impl(Sink s, InitOptions o) : sink{std::move(s)}, options{std::move(o)} {}
 
@@ -1208,10 +1196,8 @@ struct ClientBridge::Impl {
 
     void handle(double id, const CloseClientCommand& cmd) {
         auto wait = std::chrono::milliseconds{whole<int64_t>(cmd.wait_ms, "closeClient.waitMs")};
-        auto interrupt_after = std::chrono::milliseconds{
-                whole<int64_t>(cmd.interrupt_ms, "closeClient.interruptMs")};
-        if (wait.count() < 0 || interrupt_after.count() < 0)
-            throw std::invalid_argument{"closeClient: waitMs and interruptMs must not be negative"};
+        if (wait.count() < 0)
+            throw std::invalid_argument{"closeClient: waitMs must not be negative"};
         if (background != Background::open || !closer_done)
             throw std::logic_error{"closeClient: the client is already closing"};
         if (closer.joinable())
@@ -1220,16 +1206,15 @@ struct ClientBridge::Impl {
         close_cancelled = false;
         closer_done = false;
         // Off the caller's thread, which is the app's JavaScript thread: the wait and the
-        // destruction together can run until the interrupt and past it.
-        closer = std::thread([this, id, wait, interrupt_after] {
-            close_for_background(id, wait, interrupt_after);
+        // destruction together can take seconds.
+        closer = std::thread([this, id, wait] {
+            close_for_background(id, wait);
             closer_done = true;
         });
     }
 
     /// `closeClient`'s work, on its own thread.
-    void close_for_background(
-            double id, std::chrono::milliseconds wait, std::chrono::milliseconds interrupt_after) {
+    void close_for_background(double id, std::chrono::milliseconds wait) {
         auto started = std::chrono::steady_clock::now();
         auto since = [](std::chrono::steady_clock::time_point from) {
             return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1247,51 +1232,27 @@ struct ClientBridge::Impl {
         auto waited_ms = since(started);
 
         std::unique_ptr<client::Client> dying;
-        auto watch = std::make_shared<CloseWatch>();
         {
             std::lock_guard lock{client_lock};
             if (close_cancelled) {
-                respond(id, ClientClosedResult{false, waited_ms, 0, busy, false, false});
+                respond(id, ClientClosedResult{false, waited_ms, 0, busy});
                 return;
             }
             background = Background::destroying;
-            watch->handle = client->core.database().interrupt_handle();
-            close_watch = watch;
             retire_notifications();
             dying = std::move(client);
         }
 
-        // Destroying the Client waits for whatever SQL Core is running. Still going at the
-        // deadline, the SQL is interrupted and rolled back, so that the database is closed before
-        // the OS suspends the process; a reopen does the same at once (see `reopen_client`). The
-        // watchdog can outlive this by a moment, hence shared.
-        std::thread watchdog([watch, deadline = started + interrupt_after] {
-            std::unique_lock w{watch->m};
-            if (watch->cv.wait_until(
-                        w, deadline, [&] { return watch->done || watch->interrupted; }))
-                return;
-            watch->interrupted = true;
-            w.unlock();
-            watch->handle->interrupt();
-        });
+        // Waits for whatever SQL Core is running. Nothing interrupts it: a statement that outlasts
+        // the background time is a bug in libsession, and the OS's kill is what reports it.
         auto destroying = std::chrono::steady_clock::now();
         dying.reset();
         auto close_ms = since(destroying);
-        bool interrupted, for_reopen;
-        {
-            std::lock_guard w{watch->m};
-            watch->done = true;
-            interrupted = watch->interrupted;
-            for_reopen = watch->for_reopen;
-        }
-        watch->cv.notify_all();
-        watchdog.join();
 
         std::optional<double> reopen;
         {
             std::lock_guard lock{client_lock};
             background = Background::closed;
-            close_watch.reset();
             reopen = std::exchange(reopen_waiting, std::nullopt);
         }
         std::unordered_set<double> cut_off;
@@ -1303,7 +1264,7 @@ struct ClientBridge::Impl {
         for (auto request : cut_off)
             fail(request, CLIENT_CLOSED_MESSAGE, std::string{CLIENT_CLOSED});
         fail_unanswered_media();
-        respond(id, ClientClosedResult{true, waited_ms, close_ms, busy, interrupted, for_reopen});
+        respond(id, ClientClosedResult{true, waited_ms, close_ms, busy});
         // Not while the bridge itself is closing, which sets `close_cancelled` to end this.
         if (reopen && close_cancelled) {
             fail(*reopen, "reopenClient: the bridge is closing");
@@ -1328,22 +1289,8 @@ struct ClientBridge::Impl {
             case Background::destroying:
                 if (reopen_waiting)
                     fail(*reopen_waiting, "reopenClient: asked again before the client was back");
+                // Answered by the close once it has built the Client again.
                 reopen_waiting = id;
-                // The app is in front again, so the deadline no longer matters: whatever SQL the
-                // destroy is waiting on is interrupted now rather than left to run to it. Rolled
-                // back as it would have been there, and answered once the Client is built again.
-                if (auto watch = close_watch) {
-                    bool interrupt_now = false;
-                    {
-                        std::lock_guard w{watch->m};
-                        if (!watch->done && !watch->interrupted) {
-                            watch->interrupted = watch->for_reopen = interrupt_now = true;
-                        }
-                    }
-                    watch->cv.notify_all();
-                    if (interrupt_now)
-                        watch->handle->interrupt();
-                }
                 return;
             case Background::closed: break;
         }
