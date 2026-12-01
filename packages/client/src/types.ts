@@ -46,10 +46,6 @@ export interface ClientClosed {
   closeMs: number
   /** Outbound work still in flight when the Client went: it comes back interrupted. */
   outboundBusy: boolean
-  /** Whether the database's SQL had to be interrupted for the Client to go in time. */
-  interrupted: boolean
-  /** Interrupted early, because the app came back while the Client was being destroyed. */
-  interruptedForReopen: boolean
 }
 
 /** Everything a network needs, so that attaching one is a single decision. */
@@ -164,11 +160,11 @@ export interface SessionClient {
   setPollInterval(intervalMs: number): Promise<void>
   /**
    * Closes the database before the OS suspends the process, once nothing is outbound or after
-   * `waitMs`, interrupting its SQL `interruptMs` in if the Client is still not gone. While it
-   * waits the client works as before and `reopenClient` cancels it; once closed, every request but
-   * `reopenClient` is refused. For iOS: see `closeClient` in the protocol.
+   * `waitMs`. While it waits the client works as before and `reopenClient` cancels it; once
+   * closed, every request but `reopenClient` is refused. For iOS: see `closeClient` in the
+   * protocol.
    */
-  closeClient(waitMs: number, interruptMs: number): Promise<ClientClosed>
+  closeClient(waitMs: number): Promise<ClientClosed>
   /** Cancels a waiting `closeClient`, or builds the Client again once it has closed. */
   reopenClient(): Promise<void>
   /**

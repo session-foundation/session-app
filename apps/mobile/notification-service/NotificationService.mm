@@ -40,8 +40,9 @@ namespace {
 /// The whole of a push, inside iOS's limit of about 30 s, with room to hand the notification back.
 constexpr auto DEADLINE = 25s;
 
-/// How long a database the app still holds is waited for: the app's close interrupts its SQL 15 s
-/// after it leaves the screen (CLOSE_INTERRUPT_MS in apps/mobile/src/backgroundClose.ts).
+/// How long a database the app is still writing to is waited for: the app's close waits up to
+/// 10 s for outbound work after it leaves the screen (CLOSE_WAIT_MS in
+/// apps/mobile/src/backgroundClose.ts) and then lets go of the database within milliseconds.
 constexpr auto OPEN_RETRY = 15s;
 
 /// How long each of SpringBoard's answers to a take-down is waited for. It answers in tens of

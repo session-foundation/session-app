@@ -7,42 +7,30 @@ import type { ClientClosed, SessionClient } from '@session/client'
 export const CLOSE_WAIT_MS = 10_000
 
 /**
- * When the database's SQL is interrupted if destroying the Client is still not done, counted from
- * the start of the close: as the app leaves the screen, unless an earlier close or reopen is still
- * settling. iOS gives about 26 s from leaving the screen (measured on an iPhone X); this leaves the
- * rest for the rollback and the log, and for the notification extension, which waits for the app
- * to let go of the database before it can open it. Shorter where less time is left: see
- * `closeTimings`.
+ * What a close keeps back of the background time left when it waits for outbound work: for
+ * destroying the Client, writing the log out and ending the task, since iOS kills an app that still
+ * holds one when the time runs out. iOS gives about 26 s from leaving the screen (measured on an
+ * iPhone X); destroying the Client takes tens of milliseconds there.
  */
-export const CLOSE_INTERRUPT_MS = 15_000
+const CLOSE_RESERVE_MS = 10_000
 
 /**
- * What a close keeps back of the background time left once it interrupts the SQL: for the
- * rollback, writing the log out and ending the task, since iOS kills an app that still holds one
- * when the time runs out.
+ * A destroy slower than this is logged as an error: nothing in libsession should run that long,
+ * and one that outlasts the background time gets the app killed.
  */
-const CLOSE_MARGIN_MS = 5_000
-
-/** The least a close leaves for destroying the Client after it stops waiting for outbound work. */
-const CLOSE_DESTROY_MS = 5_000
+export const SLOW_CLOSE_MS = 2_000
 
 /**
- * The close's wait and interrupt for the background time left: `CLOSE_WAIT_MS` and
- * `CLOSE_INTERRUPT_MS` when there is room for them, shorter when there is not, as after a reply
- * from a notification has used most of it. Null left means iOS sets no limit yet.
+ * How long the close waits for outbound work with `remainingMs` of the background time left:
+ * `CLOSE_WAIT_MS` when there is room, shorter when there is not, as after a reply from a
+ * notification has used most of it. Null left means iOS sets no limit yet.
  *
- * The SQL is interrupted at the deadline because nothing can interrupt it once the time is up: the
- * expiry handler has to end the task at once, and the app is suspended as it does.
+ * Nothing interrupts the destroy that follows: a statement still running then is a bug to find,
+ * and iOS's report of the kill is how it is found.
  */
-export function closeTimings(remainingMs: number | null): { waitMs: number; interruptMs: number } {
-  const interruptMs =
-    remainingMs === null
-      ? CLOSE_INTERRUPT_MS
-      : Math.max(0, Math.min(CLOSE_INTERRUPT_MS, remainingMs - CLOSE_MARGIN_MS))
-  return {
-    waitMs: Math.max(0, Math.min(CLOSE_WAIT_MS, interruptMs - CLOSE_DESTROY_MS)),
-    interruptMs,
-  }
+export function closeWaitMs(remainingMs: number | null): number {
+  if (remainingMs === null) return CLOSE_WAIT_MS
+  return Math.max(0, Math.min(CLOSE_WAIT_MS, remainingMs - CLOSE_RESERVE_MS))
 }
 
 export interface BackgroundCloseDeps {
@@ -71,37 +59,28 @@ export interface BackgroundCloseDeps {
 }
 
 /**
- * The close's outcome as one log line: error level where something was lost, critical where SQL was
- * still running when the app came back. Nothing in libsession should run that long, so that one is
- * a bug to find, and the app has rolled it back to be usable again.
+ * The close's outcome as one log line: error level where a send was cut off, or where destroying
+ * the Client took longer than `SLOW_CLOSE_MS`.
  *
  * **No thirteen plain words in a row.** Before a line reaches the log file, the sweep replaces any
  * run of 13 or more plain words with `<13 words>`, because that is the shape of a recovery phrase
  * (`WORD_RUN` in `packages/logging/src/sweep.ts`). A long English sentence would be redacted the
  * same way, so each message here keeps a number or a colon close enough to break the run.
  */
-function report(result: ClientClosed): { level: 'info' | 'error' | 'critical'; message: string } {
+function report(result: ClientClosed): { level: 'info' | 'error'; message: string } {
   if (!result.closed)
     return { level: 'info', message: `close cancelled after ${String(result.waitedMs)} ms` }
   const timing =
     `closed after waiting ${String(result.waitedMs)} ms for outbound work, ` +
     `in ${String(result.closeMs)} ms`
-  const lost = [
+  const wrong = [
     ...(result.outboundBusy ? ['a send still in flight will show as interrupted'] : []),
-    ...(result.interruptedForReopen
-      ? [
-          `SQL was still running ${String(result.closeMs)} ms into the close when the app ` +
-            'came back: interrupted and rolled back',
-        ]
-      : result.interrupted
-        ? ['the database was interrupted and its statement rolled back']
-        : []),
+    ...(result.closeMs > SLOW_CLOSE_MS
+      ? [`destroying took over ${String(SLOW_CLOSE_MS)} ms, which libsession never should`]
+      : []),
   ]
-  if (lost.length === 0) return { level: 'info', message: timing }
-  return {
-    level: result.interruptedForReopen ? 'critical' : 'error',
-    message: `${timing}: ${lost.join('; ')}`,
-  }
+  if (wrong.length === 0) return { level: 'info', message: timing }
+  return { level: 'error', message: `${timing}: ${wrong.join('; ')}` }
 }
 
 /**
@@ -171,8 +150,7 @@ export function closeClientInBackground(deps: BackgroundCloseDeps): OpenHolds {
     try {
       // Read as the close starts, which can be well after the app left the screen.
       const left = await deps.task.remainingMs().catch(() => null)
-      const { waitMs, interruptMs } = closeTimings(left)
-      const { level, message } = report(await client.closeClient(waitMs, interruptMs))
+      const { level, message } = report(await client.closeClient(closeWaitMs(left)))
       log(level, message)
     } catch (error) {
       log('error', `close failed: ${error instanceof Error ? error.message : String(error)}`)

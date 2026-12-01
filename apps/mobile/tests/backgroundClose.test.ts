@@ -3,10 +3,10 @@ import { emptyCounts, Pseudonyms, sweep } from '@session/logging'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  CLOSE_INTERRUPT_MS,
   CLOSE_WAIT_MS,
   closeClientInBackground,
-  closeTimings,
+  closeWaitMs,
+  SLOW_CLOSE_MS,
   type BackgroundCloseDeps,
 } from '#src/backgroundClose'
 
@@ -15,8 +15,6 @@ const CLOSED: ClientClosed = {
   waitedMs: 120,
   closeMs: 40,
   outboundBusy: false,
-  interrupted: false,
-  interruptedForReopen: false,
 }
 
 /** A promise and the means to settle it, for a close or reopen the test finishes by hand. */
@@ -67,7 +65,7 @@ describe('closing the database in the background', () => {
     expect(deps.task.begin).toHaveBeenCalledTimes(1)
     await drain()
 
-    expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS)
+    expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS)
     expect(log).toHaveBeenCalledWith('info', expect.stringContaining('closed after waiting 120 ms'))
     expect(deps.flushLog).toHaveBeenCalledTimes(1)
     expect(deps.task.end).toHaveBeenCalledTimes(1)
@@ -99,7 +97,7 @@ describe('closing the database in the background', () => {
     deps.task.remainingMs.mockResolvedValueOnce(9_000)
     to('background')
     await drain()
-    expect(deps.client.closeClient).toHaveBeenCalledWith(0, 4_000)
+    expect(deps.client.closeClient).toHaveBeenCalledWith(0)
   })
 
   it('closes with the usual timings when the time left cannot be read', async () => {
@@ -107,7 +105,7 @@ describe('closing the database in the background', () => {
     deps.task.remainingMs.mockRejectedValueOnce(new Error('no module'))
     to('background')
     await drain()
-    expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS)
+    expect(deps.client.closeClient).toHaveBeenCalledWith(CLOSE_WAIT_MS)
   })
 
   it('closes for an app that left the screen before it was attached', async () => {
@@ -117,37 +115,34 @@ describe('closing the database in the background', () => {
     expect(deps.client.closeClient).toHaveBeenCalledTimes(1)
   })
 
-  it('logs what a close lost at error level', async () => {
+  it('logs a send the close cut off at error level', async () => {
     const { deps, log, to } = harness()
-    deps.client.closeClient.mockResolvedValueOnce({
-      ...CLOSED,
-      outboundBusy: true,
-      interrupted: true,
-    })
+    deps.client.closeClient.mockResolvedValueOnce({ ...CLOSED, outboundBusy: true })
     to('background')
     await drain()
     expect(log).toHaveBeenCalledWith('error', expect.stringContaining('show as interrupted'))
-    expect(log).toHaveBeenCalledWith('error', expect.stringContaining('rolled back'))
   })
 
-  it('logs SQL still running when the app came back as critical', async () => {
-    const { deps, log, to } = harness()
-    deps.client.closeClient.mockResolvedValueOnce({
-      ...CLOSED,
-      interrupted: true,
-      interruptedForReopen: true,
-    })
-    to('background')
+  it('logs a slow destroy at error level, and a quick one as information', async () => {
+    const slow = harness()
+    slow.deps.client.closeClient.mockResolvedValueOnce({ ...CLOSED, closeMs: SLOW_CLOSE_MS + 1 })
+    slow.to('background')
     await drain()
-    expect(log).toHaveBeenCalledWith('critical', expect.stringContaining('when the app came back'))
+    expect(slow.log).toHaveBeenCalledWith('error', expect.stringContaining('destroying took over'))
+
+    const quick = harness()
+    quick.deps.client.closeClient.mockResolvedValueOnce({ ...CLOSED, closeMs: SLOW_CLOSE_MS })
+    quick.to('background')
+    await drain()
+    expect(quick.log).toHaveBeenCalledWith('info', expect.stringContaining('closed after waiting'))
   })
 
   it('writes every outcome as it is, rather than as a redacted run of words', async () => {
     const outcomes: ClientClosed[] = [
       CLOSED,
       { ...CLOSED, closed: false },
-      { ...CLOSED, outboundBusy: true, interrupted: true },
-      { ...CLOSED, outboundBusy: true, interrupted: true, interruptedForReopen: true },
+      { ...CLOSED, outboundBusy: true },
+      { ...CLOSED, outboundBusy: true, closeMs: SLOW_CLOSE_MS + 1 },
     ]
     for (const outcome of outcomes) {
       const { deps, log, to } = harness()
@@ -407,17 +402,16 @@ describe('closing the database in the background', () => {
   })
 })
 
-describe('closeTimings', () => {
+describe('closeWaitMs', () => {
   it.each([
-    // No limit yet, and room for both: the usual wait and interrupt.
-    [null, CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS],
-    [26_000, CLOSE_WAIT_MS, CLOSE_INTERRUPT_MS],
-    // Less left: the interrupt keeps its margin, and the wait leaves time to destroy.
-    [18_000, 8_000, 13_000],
-    [9_000, 0, 4_000],
-    // Nothing to spare: interrupted at once.
-    [3_000, 0, 0],
-  ])('with %s ms left, waits %s ms and interrupts at %s ms', (left, waitMs, interruptMs) => {
-    expect(closeTimings(left)).toEqual({ waitMs, interruptMs })
+    // No limit yet, or room for the whole wait.
+    [null, CLOSE_WAIT_MS],
+    [26_000, CLOSE_WAIT_MS],
+    // Less left: the wait leaves the rest to destroy the Client and end the task.
+    [18_000, 8_000],
+    // Nothing to spare: no wait at all.
+    [9_000, 0],
+  ])('with %s ms left, waits %s ms', (left, waitMs) => {
+    expect(closeWaitMs(left)).toBe(waitMs)
   })
 })
