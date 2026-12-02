@@ -226,7 +226,8 @@ object PushMessages {
       posted.remove(tag)
       pending.remove(tag)
       val now = SystemClock.elapsedRealtime()
-      cancelled.values.removeAll { now - it >= READ_BACK_MS }
+      // Not one whose update still waits on the pacer: its mark runs from that post.
+      cancelled.entries.removeAll { (marked, at) -> now - at >= READ_BACK_MS && marked !in pending }
       cancelled[tag] = now
       manager.cancel(tag, 0)
     }
@@ -285,7 +286,8 @@ object PushMessages {
   /**
    * When this process last took down each notification, by tag, by [SystemClock.elapsedRealtime].
    * A cancel leaves Android's list a few milliseconds after `cancel()` returns, as a post joins it,
-   * so one listed this soon after is gone. Under [shownLock].
+   * so one listed this soon after is gone. A reply's silent update is marked too, and reads as
+   * gone while it waits on the pacer and for [READ_BACK_MS] once posted. Under [shownLock].
    */
   private val cancelled = HashMap<String, Long>()
 
@@ -322,7 +324,10 @@ object PushMessages {
     }
     if (listed == null) return null
     val cancelledMs = cancelled[tag]
-    if (cancelledMs != null && SystemClock.elapsedRealtime() - cancelledMs < READ_BACK_MS)
+    if (
+        cancelledMs != null &&
+            (tag in pending || SystemClock.elapsedRealtime() - cancelledMs < READ_BACK_MS)
+    )
         return null
     val extras = listed.notification.extras
     return Posted(extras.getString(EXTRA_KIND) ?: "message", shownOf(extras))
