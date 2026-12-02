@@ -169,6 +169,8 @@ object PushMessages {
    * reply and ignores a cancel until the app has updated it, so it is updated, silently, first; and
    * the cancel waits a moment, as the system applies both in its own time and a cancel that
    * overtakes the update is ignored. Blocks for that moment: call it off the main thread.
+   *
+   * A message posted to the conversation meanwhile has replaced the update, and is left up.
    */
   fun dismissAfterReply(context: Context, manager: NotificationManager, id: String) {
     Channel.MESSAGES.ensure(context)
@@ -182,7 +184,7 @@ object PushMessages {
     }
     awaitShown()
     Thread.sleep(UPDATE_SETTLE_MS)
-    cancel(manager, id)
+    synchronized(shownLock) { if (id !in posted) cancel(manager, id) }
   }
 
   private const val UPDATE_SETTLE_MS = 750L
@@ -220,6 +222,9 @@ object PushMessages {
     synchronized(shownLock) {
       posted.remove(tag)
       pending.remove(tag)
+      val now = SystemClock.elapsedRealtime()
+      cancelled.values.removeAll { now - it >= READ_BACK_MS }
+      cancelled[tag] = now
       manager.cancel(tag, 0)
     }
   }
@@ -275,8 +280,15 @@ object PushMessages {
   private val posted = HashMap<String, Posted>()
 
   /**
-   * How long a post is taken to be on its way into Android's list. Past this, one not listed was
-   * taken down by the user, or tapped, and is forgotten.
+   * When this process last took down each notification, by tag, by [SystemClock.elapsedRealtime].
+   * A cancel leaves Android's list a few milliseconds after `cancel()` returns, as a post joins it,
+   * so one listed this soon after is gone. Under [shownLock].
+   */
+  private val cancelled = HashMap<String, Long>()
+
+  /**
+   * How long a post or a cancel is taken to be on its way into Android's list. Past this, a post
+   * not listed was taken down by the user, or tapped, and is forgotten.
    */
   private const val READ_BACK_MS = 2_000L
 
@@ -306,6 +318,9 @@ object PushMessages {
       return null
     }
     if (listed == null) return null
+    val cancelledMs = cancelled[tag]
+    if (cancelledMs != null && SystemClock.elapsedRealtime() - cancelledMs < READ_BACK_MS)
+        return null
     val extras = listed.notification.extras
     return Posted(extras.getString(EXTRA_KIND) ?: "message", shownOf(extras))
   }
@@ -503,6 +518,7 @@ object PushMessages {
   private fun remember(tag: String, kind: String, shown: List<Shown>) {
     val notifiedMs = posted[tag]?.notifiedMs ?: 0
     posted[tag] = Posted(kind, shown).also { it.notifiedMs = notifiedMs }
+    cancelled.remove(tag)
   }
 
   private fun messagingStyle(context: Context, shown: List<Shown>): Notification.Style {
