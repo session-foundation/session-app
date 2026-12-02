@@ -117,6 +117,9 @@ export function closeClientInBackground(deps: BackgroundCloseDeps): void {
     try {
       // Read as the close starts, which can be well after the app left the screen.
       const left = await deps.task.remainingMs().catch(() => null)
+      // A reopen while the time left was read has already cancelled this close, and the bridge,
+      // not yet closing, answered it as nothing to do: a close sent now would not be cancelled.
+      if (!closeAsked) return
       const { level, message } = report(await client.closeClient(closeWaitMs(left)))
       log(level, message)
     } catch (error) {
