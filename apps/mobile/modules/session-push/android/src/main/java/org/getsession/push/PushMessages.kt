@@ -180,6 +180,9 @@ object PushMessages {
             .build()
     synchronized(shownLock) {
       posted.remove(id)
+      // Read as gone from here: until Android lists the update, its list still holds the messages
+      // just answered, which a message arriving now would be posted with.
+      cancelled[id] = SystemClock.elapsedRealtime()
       show(manager, id, update, alerts = false)
     }
     awaitShown()
