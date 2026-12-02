@@ -318,6 +318,24 @@ describe('closing the database in the background', () => {
       expect(deps.client.setReceiving).toHaveBeenLastCalledWith(true)
     })
 
+    it('does not close under work that arrives while the time left is being read', async () => {
+      // As a notification's action that launched the app: the close starts at the attach, and
+      // the action arrives while it waits for the time left.
+      const { deps, whileOpen } = harness('background')
+      const left = deferred<number | null>()
+      deps.task.remainingMs.mockReturnValueOnce(left.promise)
+      await drain()
+
+      const run = vi.fn(() => Promise.resolve())
+      const work = whileOpen(run)
+      left.resolve(26_000)
+      await work
+      await drain()
+      const closes = deps.client.closeClient.mock.invocationCallOrder
+      expect(closes).toHaveLength(1)
+      expect(closes[0]).toBeGreaterThan(run.mock.invocationCallOrder[0] ?? Infinity)
+    })
+
     it('runs the work even when the reopen failed, and logs it', async () => {
       const { deps, log, whileOpen, to } = harness()
       to('background')
