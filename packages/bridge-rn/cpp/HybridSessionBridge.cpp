@@ -344,9 +344,11 @@ void HybridSessionBridge::call(::session_bridge::Request request) {
     if (!_bridge)
         throw std::runtime_error{"call() before init()"};
 #ifdef __ANDROID__
-    // A discard destroys the Client and opens a new one, so it holds the database lock as init()
-    // and close() do: otherwise a push arriving in between finds no Client on this bridge and
-    // opens its own. Taken before call() takes the bridge's own lock, the order a push takes them.
+    // A discard deletes the database and opens a new one, so it holds the database lock as init()
+    // and close() do. A push or action finds no Client on this bridge only when the app has none,
+    // as after a database that would not open, and then opens its own under this lock: a discard
+    // without it would delete the files under that Client and open beside it. Taken before call()
+    // takes the bridge's own lock, the order a push takes them.
     std::unique_lock<std::mutex> database;
     if (std::holds_alternative<::session_bridge::DiscardAccountCommand>(request.command))
         database = ::session_bridge_rn::lock_database();
