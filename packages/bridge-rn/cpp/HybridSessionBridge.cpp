@@ -14,9 +14,11 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace margelo::nitro::session::bridge::rn {
@@ -341,6 +343,14 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
 void HybridSessionBridge::call(::session_bridge::Request request) {
     if (!_bridge)
         throw std::runtime_error{"call() before init()"};
+#ifdef __ANDROID__
+    // A discard destroys the Client and opens a new one, so it holds the database lock as init()
+    // and close() do: otherwise a push arriving in between finds no Client on this bridge and
+    // opens its own. Taken before call() takes the bridge's own lock, the order a push takes them.
+    std::unique_lock<std::mutex> database;
+    if (std::holds_alternative<::session_bridge::DiscardAccountCommand>(request.command))
+        database = ::session_bridge_rn::lock_database();
+#endif
     _bridge->call(std::move(request));
 }
 
