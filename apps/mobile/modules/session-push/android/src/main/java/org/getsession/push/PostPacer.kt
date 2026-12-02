@@ -8,35 +8,38 @@ import kotlin.math.max
  * an update without a word, twice over: the notification service keeps an estimate of the app's
  * rate from the posts it accepted, and from Android 16 the app's own `NotificationManager` keeps
  * one of its updates. Both are `RateEstimator`s, an estimate of the time between posts kept as
- * `0.7 * the last estimate + 0.3 * the time since the last post`, read before the post it judges
- * is counted.
+ * `a * the last estimate + (1 - a) * the time since the last post`, read before the post it judges
+ * is counted. `a` is 0.7 from Android 15 and 0.8 before.
  *
- * This keeps the same estimate over every post and holds a post until the time between posts
- * would be estimated at [MIN_GAP_MS] or more, which satisfies both. The service's estimate outlives
- * the process, so this one starts as if a burst had just ended as it was made: the first post then
- * waits up to [MIN_GAP_MS] / 0.3, under a second.
+ * This keeps both estimates over every post and holds a post until each would be [MIN_GAP_MS] or
+ * more. The service's estimate outlives the process, so these start as if a burst had just ended
+ * as it was made: the first post then waits up to [MIN_GAP_MS] / 0.2, a little over a second.
  */
 internal class PostPacer(startMs: Long) {
-  private var estimateMs = 0.0
+  private val estimatesMs = DoubleArray(WEIGHTS.size)
   private var lastMs = startMs
 
   /** How long a post at [nowMs] waits, by `SystemClock.elapsedRealtime`: 0 to go now. */
   fun waitMs(nowMs: Long): Long {
-    // The time since the last post that brings the estimate up to MIN_GAP_MS.
-    val neededMs = (MIN_GAP_MS - ALPHA * estimateMs) / (1 - ALPHA)
+    var neededMs = 0.0
+    // The time since the last post that brings each estimate up to MIN_GAP_MS.
+    for ((i, a) in WEIGHTS.withIndex())
+      neededMs = max(neededMs, (MIN_GAP_MS - a * estimatesMs[i]) / (1 - a))
     return max(0.0, ceil(neededMs - (nowMs - lastMs))).toLong()
   }
 
   /** Counts a post made at [nowMs], by `SystemClock.elapsedRealtime`. */
   fun posted(nowMs: Long) {
-    estimateMs = ALPHA * estimateMs + (1 - ALPHA) * max(MIN_DT_MS, (nowMs - lastMs).toDouble())
+    val sinceMs = max(MIN_DT_MS, (nowMs - lastMs).toDouble())
+    for ((i, a) in WEIGHTS.withIndex()) estimatesMs[i] = a * estimatesMs[i] + (1 - a) * sinceMs
     lastMs = nowMs
   }
 
   private companion object {
     /** Four posts a second, short of Android's five: a post reaches Android after this counts it. */
     const val MIN_GAP_MS = 250.0
-    const val ALPHA = 0.7
+    /** RateEstimator's weight on its last estimate: from Android 15, and before. */
+    val WEIGHTS = doubleArrayOf(0.7, 0.8)
     /** RateEstimator's floor on the time between two posts. */
     const val MIN_DT_MS = 0.5
   }
