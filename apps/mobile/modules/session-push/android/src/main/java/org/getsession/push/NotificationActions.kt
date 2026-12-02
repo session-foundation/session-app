@@ -98,7 +98,7 @@ internal object NotificationActions {
       if (!PushMessages.answered(context, manager, conversation, answered))
         PushMessages.dismissAfterReply(context, manager, conversation)
     } else if (done) {
-      manager.cancel(conversation, 0)
+      PushMessages.cancel(manager, conversation)
     } else if (reply != null) {
       // The reply box would otherwise spin for ever: say it did not go, and keep what it showed.
       PushMessages.replyFailed(context, manager, conversation)
@@ -106,6 +106,7 @@ internal object NotificationActions {
     // Here rather than left to the app: a process woken only for this may be frozen again before
     // the app's own refresh would run.
     if (done) PushMessages.remove(context, outcome.stale.toList())
+    PushMessages.awaitShown()
   }
 }
 
