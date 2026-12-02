@@ -36,7 +36,9 @@ internal class PostPacer(startMs: Long) {
   }
 
   private companion object {
-    /** Four posts a second, short of Android's five: a post reaches Android after this counts it. */
+    /**
+     * Four posts a second, short of Android's five: a post reaches Android after this counts it.
+     */
     const val MIN_GAP_MS = 250.0
     /** RateEstimator's weight on its last estimate: from Android 15, and before. */
     val WEIGHTS = doubleArrayOf(0.7, 0.8)
