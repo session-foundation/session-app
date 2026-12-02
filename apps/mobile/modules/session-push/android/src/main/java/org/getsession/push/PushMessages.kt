@@ -348,6 +348,9 @@ object PushMessages {
     val now = SystemClock.elapsedRealtime()
     pacer.posted(now)
     posted[tag]?.notifiedMs = now
+    // Marked and posted is a reply's silent update, which the pacer may have held: read as gone
+    // until it is listed, so counted from now.
+    if (tag in cancelled) cancelled[tag] = now
   }
 
   private fun queueFlush(manager: NotificationManager) {
