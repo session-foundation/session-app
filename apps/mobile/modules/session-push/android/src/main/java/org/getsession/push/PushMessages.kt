@@ -9,9 +9,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.getsession.databasekey.DatabaseKeyStore
 
 /**
@@ -61,6 +64,8 @@ object PushMessages {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     remove(manager, outcome.stale.toList(), context)
     if (outcome.kind != null && outcome.id != null) post(context, manager, outcome)
+    // A process the push started may be frozen once this returns.
+    awaitShown()
   }
 
   /** Where the database is, under which network, and the key it opens with, when it can be read. */
@@ -154,7 +159,8 @@ object PushMessages {
               .addExtras(extras(conversation, "message", shown))
               .setContentIntent(openIntent(context, "message", conversation, shown.firstOrNull()))
               .build()
-      manager.notify(conversation, 0, notification)
+      remember(conversation, "message", shown)
+      show(manager, conversation, notification, alerts = false)
     }
   }
 
@@ -170,9 +176,13 @@ object PushMessages {
         builder(context, Channel.MESSAGES, PushStrings.get(context, "appName"), "")
             .setOnlyAlertOnce(true)
             .build()
-    manager.notify(id, 0, update)
+    synchronized(shownLock) {
+      posted.remove(id)
+      show(manager, id, update, alerts = false)
+    }
+    awaitShown()
     Thread.sleep(UPDATE_SETTLE_MS)
-    manager.cancel(id, 0)
+    cancel(manager, id)
   }
 
   private const val UPDATE_SETTLE_MS = 750L
@@ -190,23 +200,27 @@ object PushMessages {
     if (ids.isEmpty()) return
     val gone = ids.toSet()
     synchronized(shownLock) {
-      for (posted in manager.activeNotifications) {
-        val tag = posted.tag ?: continue
+      val listed = listed(manager)
+      for (tag in LinkedHashSet(listed.keys).apply { addAll(posted.keys) }) {
         if (tag in gone) {
-          manager.cancel(tag, 0)
+          cancel(manager, tag)
           continue
         }
-        val extras = posted.notification.extras
-        val shown = shownOf(extras)
-        val left = shown.filter { it.id !in gone }
-        if (left.size == shown.size) continue
-        if (left.isEmpty()) {
-          manager.cancel(tag, 0)
-        } else {
-          val kind = extras.getString(EXTRA_KIND) ?: "message"
-          postShown(context, manager, tag, kind, left, alert = false)
-        }
+        val showing = current(tag, listed[tag]) ?: continue
+        val left = showing.shown.filter { it.id !in gone }
+        if (left.size == showing.shown.size) continue
+        if (left.isEmpty()) cancel(manager, tag)
+        else postShown(context, manager, tag, showing.kind, left, alert = false)
       }
+    }
+  }
+
+  /** Takes down [tag]'s notification, and forgets what it showed. */
+  fun cancel(manager: NotificationManager, tag: String) {
+    synchronized(shownLock) {
+      posted.remove(tag)
+      pending.remove(tag)
+      manager.cancel(tag, 0)
     }
   }
 
@@ -232,7 +246,7 @@ object PushMessages {
 
   /** Whether [conversation]'s notification shows a message newer than [than]. */
   fun showsNewer(manager: NotificationManager, conversation: String, than: String): Boolean {
-    val shown = shownIn(manager, conversation)
+    val shown = synchronized(shownLock) { shownIn(manager, conversation) }
     val at = shown.indexOfFirst { it.id == than }
     return at >= 0 && at < shown.size - 1
   }
@@ -242,9 +256,119 @@ object PushMessages {
 
   /**
    * Held while a notification is read and posted again: a push, an action and the app can each be
-   * adding to or taking from the same one at once.
+   * adding to or taking from the same one at once. Notified when [pending] empties.
    */
-  private val shownLock = Any()
+  @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val shownLock = java.lang.Object()
+
+  /** A conversation's notification as this process last posted it, or is waiting to. */
+  private class Posted(val kind: String, val shown: List<Shown>) {
+    /** When it reached Android, by [SystemClock.elapsedRealtime]; 0 while only waiting to. */
+    var notifiedMs = 0L
+  }
+
+  /**
+   * Every notification this process has posted and not seen taken down, by tag, read in place of
+   * Android's list. A post joins that list a few milliseconds after `notify()` returns, an update
+   * Android drops (see [PostPacer]) never does, and this process is the only one that posts. Under
+   * [shownLock].
+   */
+  private val posted = HashMap<String, Posted>()
+
+  /**
+   * How long a post is taken to be on its way into Android's list. Past this, one not listed was
+   * taken down by the user, or tapped, and is forgotten.
+   */
+  private const val READ_BACK_MS = 2_000L
+
+  private class Pending(val notification: Notification, val alerts: Boolean)
+
+  /** Posts waiting for [pacer] to let them through, oldest first, by tag. Under [shownLock]. */
+  private val pending = LinkedHashMap<String, Pending>()
+  private val pacer = PostPacer(SystemClock.elapsedRealtime())
+  private val paced = Executors.newSingleThreadScheduledExecutor()
+  private var flushQueued = false
+
+  /** How long a caller about to return waits for its posts to go. */
+  private const val SHOWN_WAIT_MS = 3_000L
+
+  /** The app's notifications as Android lists them, by tag. */
+  private fun listed(manager: NotificationManager): Map<String, StatusBarNotification> =
+      manager.activeNotifications.filter { it.id == 0 && it.tag != null }.associateBy { it.tag }
+
+  /** What [tag]'s notification shows: as this process posted it, else as Android lists it. */
+  private fun current(tag: String, listed: StatusBarNotification?): Posted? {
+    val ours = posted[tag]
+    if (ours != null) {
+      val onItsWay =
+          tag in pending || SystemClock.elapsedRealtime() - ours.notifiedMs < READ_BACK_MS
+      if (listed != null || onItsWay) return ours
+      posted.remove(tag)
+      return null
+    }
+    if (listed == null) return null
+    val extras = listed.notification.extras
+    return Posted(extras.getString(EXTRA_KIND) ?: "message", shownOf(extras))
+  }
+
+  /** Posts [notification] as [tag]'s now, or once [pacer] allows. Under [shownLock]. */
+  private fun show(
+      manager: NotificationManager,
+      tag: String,
+      notification: Notification,
+      alerts: Boolean,
+  ) {
+    if (pending.isEmpty() && pacer.waitMs(SystemClock.elapsedRealtime()) == 0L) {
+      notify(manager, tag, notification)
+      return
+    }
+    pending[tag] = Pending(notification, alerts)
+    queueFlush(manager)
+  }
+
+  private fun notify(manager: NotificationManager, tag: String, notification: Notification) {
+    manager.notify(tag, 0, notification)
+    val now = SystemClock.elapsedRealtime()
+    pacer.posted(now)
+    posted[tag]?.notifiedMs = now
+  }
+
+  private fun queueFlush(manager: NotificationManager) {
+    if (flushQueued) return
+    flushQueued = true
+    val wait = pacer.waitMs(SystemClock.elapsedRealtime())
+    paced.schedule({ flush(manager) }, wait, TimeUnit.MILLISECONDS)
+  }
+
+  private fun flush(manager: NotificationManager) {
+    synchronized(shownLock) {
+      flushQueued = false
+      while (pending.isNotEmpty()) {
+        if (pacer.waitMs(SystemClock.elapsedRealtime()) > 0) {
+          queueFlush(manager)
+          return
+        }
+        val (tag, next) = pending.entries.first()
+        pending.remove(tag)
+        notify(manager, tag, next.notification)
+      }
+      shownLock.notifyAll()
+    }
+  }
+
+  /** Waits, for a while, for every post still waiting on [pacer]. */
+  internal fun awaitShown() {
+    synchronized(shownLock) {
+      val until = SystemClock.elapsedRealtime() + SHOWN_WAIT_MS
+      while (pending.isNotEmpty()) {
+        val left = until - SystemClock.elapsedRealtime()
+        if (left <= 0) {
+          Log.w(TAG, "${pending.size} notifications still waiting to be posted")
+          return
+        }
+        shownLock.wait(left)
+      }
+    }
+  }
 
   /**
    * One per conversation, as legacy Android's are, holding its unread messages. One per message
@@ -330,10 +454,9 @@ object PushMessages {
       extras.getParcelableArrayList<Bundle>(EXTRA_MESSAGES)?.mapNotNull { Shown.of(it) }
           ?: emptyList()
 
+  /** Under [shownLock]. */
   private fun shownIn(manager: NotificationManager, tag: String): List<Shown> =
-      manager.activeNotifications
-          .firstOrNull { it.tag == tag && it.id == 0 }
-          ?.let { shownOf(it.notification.extras) } ?: emptyList()
+      current(tag, listed(manager)[tag])?.shown ?: emptyList()
 
   private fun extras(conversation: String, kind: String, shown: List<Shown>) =
       Bundle().apply {
@@ -356,11 +479,13 @@ object PushMessages {
   ) {
     val channel = if (kind == "message_request") Channel.REQUESTS else Channel.MESSAGES
     channel.ensure(context)
+    // A message added while an earlier post still waits keeps that post's sound.
+    val alerts = alert || pending[tag]?.alerts == true
     val latest = shown.last()
     val built =
         builder(context, channel, latest.sender, latest.body)
             .setWhen(latest.whenMs)
-            .setOnlyAlertOnce(!alert)
+            .setOnlyAlertOnce(!alerts)
             .addExtras(extras(tag, kind, shown))
             // Opens where reading starts: the oldest message it shows.
             .setContentIntent(openIntent(context, kind, tag, shown.first()))
@@ -370,7 +495,14 @@ object PushMessages {
       built.setStyle(messagingStyle(context, shown))
       NotificationActions.add(context, built, tag, latest.id)
     }
-    manager.notify(tag, 0, built.build())
+    remember(tag, kind, shown)
+    show(manager, tag, built.build(), alerts)
+  }
+
+  /** Records what [tag]'s notification is about to show. Under [shownLock]. */
+  private fun remember(tag: String, kind: String, shown: List<Shown>) {
+    val notifiedMs = posted[tag]?.notifiedMs ?: 0
+    posted[tag] = Posted(kind, shown).also { it.notifiedMs = notifiedMs }
   }
 
   private fun messagingStyle(context: Context, shown: List<Shown>): Notification.Style {
@@ -409,7 +541,7 @@ object PushMessages {
                 }
             )
             .build()
-    manager.notify(PREVIEW_TAG, 0, notification)
+    synchronized(shownLock) { show(manager, PREVIEW_TAG, notification, alerts = true) }
   }
 
   private const val PREVIEW_TAG = "preview"
