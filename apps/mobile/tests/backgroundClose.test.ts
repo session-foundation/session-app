@@ -157,6 +157,20 @@ describe('closing the database in the background', () => {
     expect(deps.task.end).toHaveBeenCalledTimes(1)
   })
 
+  it('does not close after a return that came while the time left was being read', async () => {
+    const { deps, to } = harness()
+    const left = deferred<number | null>()
+    deps.task.remainingMs.mockReturnValueOnce(left.promise)
+    to('background')
+    await drain()
+
+    to('active')
+    left.resolve(26_000)
+    await drain()
+    expect(deps.client.closeClient).not.toHaveBeenCalled()
+    expect(deps.task.end).toHaveBeenCalledTimes(1)
+  })
+
   it('starts the next close only once the last close and the reopen have settled', async () => {
     const { deps, to } = harness()
     const first = deferred<ClientClosed>()
