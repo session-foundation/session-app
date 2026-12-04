@@ -14,6 +14,7 @@
 #import <notify.h>
 #import <os/log.h>
 
+#import "NotificationFields.h"
 #import "PushWords.generated.h"
 
 #include <oxenc/hex.h>
@@ -53,11 +54,6 @@ NSString* const WORDS_KEY = @"session.push.words";
 NSString* const IN_FRONT_UNTIL_KEY = @"session.push.inFrontUntil";
 NSString* const OPEN_CONVERSATION_KEY = @"session.push.openConversation";
 NSString* const SOUND_KEY = @"session.push.sound";
-/// The userInfo key a notification's id goes under; the app's own (AppGroup.swift) too.
-NSString* const NOTIFICATION_ID_KEY = @"session_id";
-/// The userInfo key the message a tap lands on goes under; the app's own (AppGroup.swift) too.
-NSString* const MESSAGE_ID_KEY = @"session_message";
-NSString* const MESSAGE_CATEGORY = @"session-message";
 
 /// The one network a push comes from: the push server watches the swarms of the network its oxend
 /// is on, mainnet, and the app subscribes nowhere else.
@@ -200,17 +196,12 @@ UNMutableNotificationContent* content_for(
     // The push carries the notifier's badge of 1, which would replace the real count: only a count
     // read from the database is set, below.
     out.badge = nil;
-    out.threadIdentifier = ns(c.thread);
     out.sound = chosen_sound();
     NSString* kind = @"generic";
     switch (c.kind) {
         case push::NotificationContent::Kind::generic: break;
         case push::NotificationContent::Kind::message_request: kind = @"message_request"; break;
-        case push::NotificationContent::Kind::message:
-            kind = @"message";
-            // Mark read and Reply, registered by the app (SessionPushAppDelegateSubscriber.swift).
-            out.categoryIdentifier = MESSAGE_CATEGORY;
-            break;
+        case push::NotificationContent::Kind::message: kind = @"message"; break;
     }
     session_bridge::NotificationWords words{
             utf8(word(@"appName")),
@@ -228,15 +219,13 @@ UNMutableNotificationContent* content_for(
             words);
     out.title = ns(said.title);
     out.body = ns(said.body);
-    // What a tap opens: a message's conversation, which is its thread, on the message, or the
-    // requests (see SessionPushAppDelegateSubscriber.swift). And its id, by which it is taken down
-    // later: iOS names a push's notification itself, and an extension cannot rename it.
-    NSMutableDictionary* info = [out.userInfo mutableCopy] ?: [NSMutableDictionary dictionary];
-    info[@"session_kind"] = kind;
-    info[NOTIFICATION_ID_KEY] = ns(c.id);
-    if (c.kind == push::NotificationContent::Kind::message && message_id)
-        info[MESSAGE_ID_KEY] = @(*message_id);
-    out.userInfo = info;
+    // What a tap opens, a message's conversation on the message or the requests, and the id it is
+    // taken down by later, as the app's own notifications carry them.
+    [SessionNotificationFields fill:out
+                               kind:kind
+                             thread:ns(c.thread)
+                     notificationId:ns(c.id)
+                          messageId:message_id ? @(*message_id) : nil];
     return out;
 }
 
@@ -264,7 +253,7 @@ void take_down(NSArray<NSString*>* ids) {
     [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification*>* shown) {
       NSMutableArray* names = [NSMutableArray array];
       for (UNNotification* n in shown) {
-          id tagged = n.request.content.userInfo[NOTIFICATION_ID_KEY];
+          id tagged = n.request.content.userInfo[SessionNotificationFields.idKey];
           if ([tagged isKindOfClass:NSString.class] && [stale containsObject:tagged])
               [names addObject:n.request.identifier];
       }

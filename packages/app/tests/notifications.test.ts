@@ -7,6 +7,7 @@ import { followNotifications } from '#src/notifications'
 const MESSAGE: IncomingNotification = {
   id: 'hash-1',
   kind: 'message',
+  thread: '05' + 'a'.repeat(64),
   conversationId: '05' + 'a'.repeat(64),
   sender: 'Bob',
   body: 'hi',

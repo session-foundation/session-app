@@ -1017,6 +1017,7 @@ export function runSessionClientContract(
       const [shown] = notificationsOf(seen.events)
       expect(arrived).toBeDefined()
       expect(shown?.conversationId).toBe(conversationId)
+      expect(shown?.thread).toBe(conversationId)
       expect(shown?.messageId).toBe(arrived?.id)
       seen.stop()
     })

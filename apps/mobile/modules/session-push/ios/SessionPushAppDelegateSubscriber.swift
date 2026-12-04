@@ -116,7 +116,8 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
       textInputButtonTitle: AppGroup.word("send"), textInputPlaceholder: "")
     UNUserNotificationCenter.current().setNotificationCategories([
       UNNotificationCategory(
-        identifier: AppGroup.messageCategory, actions: [markRead, reply], intentIdentifiers: [])
+        identifier: NotificationFields.messageCategory, actions: [markRead, reply],
+        intentIdentifiers: [])
     ])
   }
 
@@ -145,6 +146,11 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
       pendingActions = []
       pending.forEach(onAction)
     }
+  }
+
+  /// The action `token` names, while it is running, handed to `found` on the main thread.
+  func action(_ token: String, _ found: @escaping (Action?) -> Void) {
+    DispatchQueue.main.async { found(self.running[token]?.action) }
   }
 
   /// Takes the notification down once its action is done; a reply that did not go says so, and
@@ -185,12 +191,12 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     defer { completionHandler() }
     let content = response.notification.request.content
     let tap: Tap
-    switch content.userInfo["session_kind"] as? String {
+    switch content.userInfo[NotificationFields.kindKey] as? String {
     case "message":
       let thread = content.threadIdentifier
       guard !thread.isEmpty else { return }
       tap = .conversation(
-        thread, (content.userInfo[AppGroup.messageIdKey] as? NSNumber)?.int64Value)
+        thread, (content.userInfo[NotificationFields.messageKey] as? NSNumber)?.int64Value)
     case "message_request":
       tap = .requests
     default:

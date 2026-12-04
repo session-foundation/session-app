@@ -61,6 +61,25 @@ public class SessionPushModule: Module {
       NotificationPresenter.registerCategories()
     }
 
+    /// Carries out a notification's action that `onAction` handed over, on the app's Client, which
+    /// JavaScript has opened for it (`BridgeAction`), and takes down what it made stale. Answers
+    /// whether it is done; `finishAction` ends it after.
+    AsyncFunction("act") { (token: String, deadlineMs: Int, promise: Promise) in
+      NotificationPresenter.shared.action(token) { action in
+        guard let action else {
+          promise.resolve(false)
+          return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let result = BridgeAction.run(
+            conversation: action.conversation, reply: action.reply,
+            markRead: action.markRead, deadlineMs: deadlineMs)
+          if !result.stale.isEmpty { takeDown(result.stale) }
+          promise.resolve(result.done)
+        }
+      }
+    }
+
     /// Ends a notification's action that `onAction` handed over: see `NotificationPresenter`.
     Function("finishAction") { (token: String, done: Bool) in
       NotificationPresenter.shared.finishAction(token, done: done)
@@ -99,20 +118,10 @@ public class SessionPushModule: Module {
         attachmentWord: (notification["attachment"] as? String).map(AppGroup.word))
       content.title = said[0]
       content.body = said[1]
-      if request {
-        content.threadIdentifier = "message-requests"
-      } else {
-        content.threadIdentifier = notification["conversationId"] as? String ?? ""
-        content.categoryIdentifier = AppGroup.messageCategory
-      }
-      var info: [String: Any] = [
-        "session_kind": request ? "message_request" : "message",
-        AppGroup.notificationIdKey: id,
-      ]
-      if !request, let message = notification["messageId"] as? NSNumber {
-        info[AppGroup.messageIdKey] = message.int64Value
-      }
-      content.userInfo = info
+      NotificationFields.fill(
+        content, kind: request ? "message_request" : "message",
+        thread: notification["thread"] as? String ?? "", id: id,
+        message: (notification["messageId"] as? NSNumber).map { NSNumber(value: $0.int64Value) })
       DispatchQueue.main.async {
         content.sound = AppGroup.sound(
           inFront: UIApplication.shared.applicationState == .active)
@@ -121,21 +130,8 @@ public class SessionPushModule: Module {
       }
     }
 
-    /// Takes down notifications by id: the app's under their ids, and the extension's under the
-    /// names iOS gave them, found by the id in their userInfo.
-    Function("remove") { (ids: [String]) in
-      let center = UNUserNotificationCenter.current()
-      center.removeDeliveredNotifications(withIdentifiers: ids)
-      let stale = Set(ids)
-      center.getDeliveredNotifications { shown in
-        let names = shown.filter {
-          guard let id = $0.request.content.userInfo[AppGroup.notificationIdKey] as? String
-          else { return false }
-          return stale.contains(id)
-        }.map { $0.request.identifier }
-        if !names.isEmpty { center.removeDeliveredNotifications(withIdentifiers: names) }
-      }
-    }
+    /// Takes down notifications by id, the app's and the extension's: see `takeDown`.
+    Function("remove") { (ids: [String]) in takeDown(ids) }
 
     /// The app icon's count.
     AsyncFunction("setBadgeCount") { (count: Int) in
@@ -173,12 +169,7 @@ public class SessionPushModule: Module {
 
     OnStartObserving("onAction") {
       NotificationPresenter.shared.onAction = { [weak self] action in
-        var event: [String: Any] = [
-          "token": action.token, "conversation": action.conversation,
-          "action": action.reply == nil ? "markRead" : "reply", "markRead": action.markRead,
-        ]
-        if let reply = action.reply { event["reply"] = reply }
-        self?.sendEvent("onAction", event)
+        self?.sendEvent("onAction", ["token": action.token])
       }
     }
     OnStopObserving("onAction") { NotificationPresenter.shared.onAction = nil }
@@ -213,4 +204,20 @@ public class SessionPushModule: Module {
     }
   }
 
+}
+
+/// Takes down notifications by id: the app's under their ids, and the extension's under the names
+/// iOS gave them, found by the id in their userInfo.
+private func takeDown(_ ids: [String]) {
+  let center = UNUserNotificationCenter.current()
+  center.removeDeliveredNotifications(withIdentifiers: ids)
+  let stale = Set(ids)
+  center.getDeliveredNotifications { shown in
+    let names = shown.filter {
+      guard let id = $0.request.content.userInfo[NotificationFields.idKey] as? String
+      else { return false }
+      return stale.contains(id)
+    }.map { $0.request.identifier }
+    if !names.isEmpty { center.removeDeliveredNotifications(withIdentifiers: names) }
+  }
 }

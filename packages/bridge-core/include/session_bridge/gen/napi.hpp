@@ -1218,6 +1218,7 @@ struct Codec<::session_bridge::IncomingNotification> {
         Napi::Object obj = Napi::Object::New(env);
         obj.Set("id", Codec<std::string>::to(env, value.id));
         obj.Set("kind", Codec<::session_bridge::IncomingNotificationKind>::to(env, value.kind));
+        obj.Set("thread", Codec<std::string>::to(env, value.thread));
         if (value.conversation_id)
             obj.Set("conversationId", Codec<std::string>::to(env, *value.conversation_id));
         if (value.message_id)
@@ -1237,6 +1238,7 @@ struct Codec<::session_bridge::IncomingNotification> {
         return ::session_bridge::IncomingNotification(
                 Codec<std::string>::from(obj.Get("id"), "IncomingNotification.id"),
                 Codec<::session_bridge::IncomingNotificationKind>::from(obj.Get("kind"), "IncomingNotification.kind"),
+                Codec<std::string>::from(obj.Get("thread"), "IncomingNotification.thread"),
                 optional<std::string>(obj.Get("conversationId"), "IncomingNotification.conversationId"),
                 optional<double>(obj.Get("messageId"), "IncomingNotification.messageId"),
                 optional<std::string>(obj.Get("sender"), "IncomingNotification.sender"),

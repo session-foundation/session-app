@@ -110,6 +110,9 @@ const TRANSFER_STEPS = 20
 /** How far before the horizon a message may be stamped and still be notified, as the bridge has. */
 const ARRIVAL_SKEW_MS = 5 * 60 * 1000
 
+/** The thread libsession groups every message request's notification under. */
+const REQUESTS_THREAD = 'message-requests'
+
 /** What a notification of `message` says when the content setting shows it. */
 function contentOf(
   message: Message,
@@ -713,10 +716,17 @@ export class FakeAccount {
     const id = `message-${String(message.id)}`
     this.shownNotifications.set(id, { conversation: conversation.id, message: message.id })
     const notification: IncomingNotification = conversation.request
-      ? { id, kind: 'request', attachments: 0, timestamp: message.timestamp }
+      ? {
+          id,
+          kind: 'request',
+          thread: REQUESTS_THREAD,
+          attachments: 0,
+          timestamp: message.timestamp,
+        }
       : {
           id,
           kind: 'message',
+          thread: conversation.id,
           conversationId: conversation.id,
           messageId: message.id,
           attachments: 0,

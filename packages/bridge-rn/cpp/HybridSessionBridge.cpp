@@ -2,7 +2,10 @@
 
 #include "JsMediaSource.hpp"
 #include "MediaSource.hpp"
-// Android hands a push to the running bridge; iOS's notification extension is another process.
+// Both platforms carry out a notification's action on the running bridge, and Android hands it a
+// push too. Only Android may open a Client of its own in this process, which `lock_database` keeps
+// from opening beside this one: iOS's notification extension is another process.
+#include "AppBridge.hpp"
 #ifdef __ANDROID__
 #include "PushTarget.hpp"
 #endif
@@ -340,9 +343,7 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
             });
     _media = std::make_shared<::session_bridge_rn::BridgeMediaSource>(*_bridge);
     ::session_bridge_rn::set_media_source(_media);
-#ifdef __ANDROID__
     ::session_bridge_rn::set_push_bridge(_bridge.get());
-#endif
     _opened = true;
 }
 
@@ -542,10 +543,10 @@ void HybridSessionBridge::close() {
 #ifdef __ANDROID__
     // Held until the Client is destroyed, so a push arriving now does not open its own beside it.
     auto database = _bridge ? ::session_bridge_rn::lock_database() : std::unique_lock<std::mutex>{};
-    // Waits for a push being handled on the bridge, which the bridge must outlive.
+#endif
+    // Waits for a push or an action being handled on the bridge, which the bridge must outlive.
     if (_bridge)
         ::session_bridge_rn::clear_push_bridge(_bridge.get());
-#endif
     // Destroy before dropping the sink: destroying joins Core's loop, so nothing can be
     // produced afterwards, and a frame in flight still has somewhere to go.
     _bridge.reset();

@@ -298,12 +298,13 @@ IncomingNotification to_bridge(push::NotificationContent&& from, int64_t message
     std::optional<std::string> conversation;
     std::optional<double> message;
     if (from.kind == Kind::message) {
-        conversation = std::move(from.thread);
+        conversation = from.thread;
         message = static_cast<double>(message_id);
     }
     return IncomingNotification{
             std::move(from.id),
             request ? IncomingNotificationKind::request : IncomingNotificationKind::message,
+            std::move(from.thread),
             std::move(conversation),
             message,
             std::move(from.sender),
