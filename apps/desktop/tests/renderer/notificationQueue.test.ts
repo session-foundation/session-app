@@ -22,6 +22,7 @@ function message(
   const shown: IncomingNotification = {
     id,
     kind: 'message',
+    thread: ALICE,
     conversationId: ALICE,
     messageId: Number(id.replace(/\D/g, '')) || 1,
     sender: 'Alice',
@@ -96,6 +97,7 @@ describe('the one desktop notification, as legacy desktop words it', () => {
     const request: IncomingNotification = {
       id: 'r1',
       kind: 'request',
+      thread: 'message-requests',
       attachments: 0,
       timestamp: 1,
     }

@@ -64,13 +64,15 @@ export type NotificationContent = 'nameAndContent' | 'nameOnly' | 'none'
  *   attachments when it hides content.
  * - `request`: the first message of a message request, shown with neither sender nor content.
  *
- * `id` names it for a later `notifications-stale`. `conversationId` is the conversation a
- * `message` belongs to, and `messageId` the message, which tapping it lands on; both absent for a
- * request, which opens the requests list.
+ * `id` names it for a later `notifications-stale`. `thread` is the group the platform shows it
+ * in, as libsession names it: a message's conversation, or the one every request shares.
+ * `conversationId` is the conversation a `message` belongs to, and `messageId` the message, which
+ * tapping it lands on; both absent for a request, which opens the requests list.
  */
 export interface IncomingNotification {
   id: string
   kind: IncomingNotificationKind
+  thread: string
   conversationId?: ConversationId
   messageId?: number
   sender?: string

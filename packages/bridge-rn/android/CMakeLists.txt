@@ -10,6 +10,7 @@ add_library(SessionBridgeRN SHARED
     ../cpp/BridgeMediaSource.cpp
     ../cpp/JsMediaSource.cpp
     ../cpp/MediaSource.cpp
+    ../cpp/AppBridge.cpp
     PushTarget.cpp
     PushJni.cpp
     OnLoad.cpp

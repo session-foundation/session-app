@@ -1371,6 +1371,7 @@ struct JSIConverter<::session_bridge::IncomingNotification> final {
         return ::session_bridge::IncomingNotification(
                 JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "id"))),
                 JSIConverter<::session_bridge::IncomingNotificationKind>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "kind"))),
+                JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "thread"))),
                 ::session_bridge::optional_from_jsi<std::string>(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "conversationId"))),
                 ::session_bridge::optional_from_jsi<double>(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "messageId"))),
                 ::session_bridge::optional_from_jsi<std::string>(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sender"))),
@@ -1383,6 +1384,7 @@ struct JSIConverter<::session_bridge::IncomingNotification> final {
         jsi::Object obj(runtime);
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "id"), JSIConverter<std::string>::toJSI(runtime, arg.id));
         obj.setProperty(runtime, PropNameIDCache::get(runtime, "kind"), JSIConverter<::session_bridge::IncomingNotificationKind>::toJSI(runtime, arg.kind));
+        obj.setProperty(runtime, PropNameIDCache::get(runtime, "thread"), JSIConverter<std::string>::toJSI(runtime, arg.thread));
         if (arg.conversation_id)
             obj.setProperty(runtime, PropNameIDCache::get(runtime, "conversationId"), JSIConverter<std::string>::toJSI(runtime, *arg.conversation_id));
         if (arg.message_id)

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "session_bridge/gen/types.hpp"
+#include "session_bridge/notification_action.hpp"
 
 namespace session_bridge {
 
@@ -184,8 +185,6 @@ using ThumbhashHandler = std::function<void(Thumbhash)>;
 /// relative order is load-bearing: see `Frame` in @session/bridge-types.
 /// See push_handler.hpp, which needs libsession's headers: this one deliberately does not.
 struct PushResult;
-struct NotificationAction;
-struct ActionResult;
 
 class ClientBridge {
   public:

@@ -228,7 +228,7 @@ export const storePromise = openTransportOrRefusal().then((transport) => {
   })
   followNotificationWords(client)
   followNotificationPrefs(store)
-  followNotificationActions(client, whileOpen)
+  followNotificationActions(whileOpen)
   holdTapsUntilOpen(onceInFront)
   return store
 })
