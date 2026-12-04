@@ -470,8 +470,12 @@ struct ClientBridge::Impl {
     /// deadlock against itself.
     std::recursive_mutex client_lock;
     /// Set by `reopenClient` while the close waits, so that it keeps the Client; read by the close
-    /// without the lock, between its checks for outbound work.
-    std::atomic<bool> close_cancelled{false};
+    /// without the lock, between its checks for outbound work. Read only by the close: once it is
+    /// called off, the Client is open as before.
+    std::atomic<bool> close_called_off{false};
+    /// Set once the bridge itself is closing. Ends a close still waiting, and keeps any push,
+    /// action or notification from starting on the Client after it.
+    std::atomic<bool> bridge_closing{false};
     /// A `reopenClient` that came while the Client was being destroyed: answered by the close
     /// once it has built the Client again. Under `client_lock`.
     std::optional<double> reopen_waiting;
@@ -578,7 +582,7 @@ struct ClientBridge::Impl {
         std::shared_lock use{push_use, std::defer_lock};
         {
             std::lock_guard lock{client_lock};
-            if (close_cancelled || !client || background != Background::open ||
+            if (bridge_closing || !client || background != Background::open ||
                 !client->core.globals.have_account())
                 return;
             push_notifications();
@@ -1341,7 +1345,7 @@ struct ClientBridge::Impl {
         if (closer.joinable())
             closer.join();
         background = Background::waiting;
-        close_cancelled = false;
+        close_called_off = false;
         closer_done = false;
         // Off the caller's thread, which is the app's JavaScript thread: the wait and the
         // destruction together can take seconds.
@@ -1363,7 +1367,8 @@ struct ClientBridge::Impl {
         // Nothing replaces the Client while `waiting` (see `call`), so it can be asked without
         // the lock, and a request meanwhile is not held up by this.
         bool busy = client->outbound_busy();
-        while (busy && !close_cancelled && std::chrono::steady_clock::now() - started < wait) {
+        while (busy && !close_called_off && !bridge_closing &&
+               std::chrono::steady_clock::now() - started < wait) {
             std::this_thread::sleep_for(std::chrono::milliseconds{50});
             busy = client->outbound_busy();
         }
@@ -1372,7 +1377,7 @@ struct ClientBridge::Impl {
         std::unique_ptr<client::Client> dying;
         {
             std::lock_guard lock{client_lock};
-            if (close_cancelled) {
+            if (close_called_off || bridge_closing) {
                 respond(id, ClientClosedResult{false, waited_ms, 0, busy});
                 return;
             }
@@ -1403,8 +1408,8 @@ struct ClientBridge::Impl {
             fail(request, CLIENT_CLOSED_MESSAGE, std::string{CLIENT_CLOSED});
         fail_unanswered_media();
         respond(id, ClientClosedResult{true, waited_ms, close_ms, busy});
-        // Not while the bridge itself is closing, which sets `close_cancelled` to end this.
-        if (reopen && close_cancelled) {
+        // Not while the bridge itself is closing.
+        if (reopen && bridge_closing) {
             fail(*reopen, "reopenClient: the bridge is closing");
         } else if (reopen) {
             std::lock_guard lock{client_lock};
@@ -1425,7 +1430,7 @@ struct ClientBridge::Impl {
             case Background::open: ok(id); return;
             case Background::waiting:
                 // Kept: the close sees this before it lets the Client go.
-                close_cancelled = true;
+                close_called_off = true;
                 background = Background::open;
                 ok(id);
                 return;
@@ -2138,7 +2143,7 @@ void ClientBridge::close() {
     _impl->arrival_worker.stop();
     // A close for the background still under way answers on this Impl, so it has to end first:
     // cancelled if it is still waiting, and otherwise done once the Client it took is destroyed.
-    _impl->close_cancelled = true;
+    _impl->bridge_closing = true;
     if (_impl->closer.joinable())
         _impl->closer.join();
     // Order matters. remove_logger is serialised against logging, so once it returns the callback
@@ -2154,7 +2159,7 @@ void ClientBridge::close() {
         _impl->network_status_open = false;
     }
     {
-        // `close_cancelled` keeps any push from starting on the Client after this.
+        // `bridge_closing` keeps any push from starting on the Client after this.
         std::lock_guard lock{_impl->client_lock};
         _impl->retire_notifications();
     }
@@ -2175,7 +2180,7 @@ std::optional<PushResult> ClientBridge::handle_push(
     std::shared_lock use{_impl->push_use, std::defer_lock};
     {
         std::lock_guard lock{_impl->client_lock};
-        if (_impl->close_cancelled || !_impl->client ||
+        if (_impl->bridge_closing || !_impl->client ||
             _impl->background != Impl::Background::open)
             return std::nullopt;
         _impl->push_notifications();
@@ -2205,7 +2210,7 @@ std::optional<ActionResult> ClientBridge::handle_action(
     std::shared_lock use{_impl->push_use, std::defer_lock};
     {
         std::lock_guard lock{_impl->client_lock};
-        if (_impl->close_cancelled || !_impl->client ||
+        if (_impl->bridge_closing || !_impl->client ||
             _impl->background != Impl::Background::open)
             return std::nullopt;
         _impl->push_notifications();
