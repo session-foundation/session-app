@@ -127,7 +127,7 @@ object PushMessages {
             why = "arrived while open",
             kind = if (request) "message_request" else "message",
             id = id,
-            thread = if (request) REQUESTS_THREAD else notification["conversationId"] as? String,
+            thread = notification["thread"] as? String,
             sender = notification["sender"] as? String,
             body = notification["body"] as? String,
             attachment = notification["attachment"] as? String,
@@ -259,9 +259,6 @@ object PushMessages {
     val at = shown.indexOfFirst { it.id == than }
     return at >= 0 && at < shown.size - 1
   }
-
-  /** The thread libsession groups every message request under (`REQUESTS_THREAD`). */
-  private const val REQUESTS_THREAD = "message-requests"
 
   /**
    * Held while a notification is read and posted again: a push, an action and the app can each be

@@ -1,4 +1,4 @@
-import type { IncomingNotification, SessionClient } from '@session/client'
+import type { IncomingNotification } from '@session/client'
 import type { SessionStore } from '@session/state'
 import { type EventSubscription, requireOptionalNativeModule } from 'expo'
 import { Linking } from 'react-native'
@@ -24,6 +24,7 @@ interface SessionPushModule {
   remove(ids: readonly string[]): void
   setBadgeCount(count: number): Promise<void>
   requestPermission(): Promise<boolean>
+  act(token: string, deadlineMs: number): Promise<boolean>
   finishAction(token: string, done: boolean): void
   addListener(
     event: 'onTap',
@@ -32,21 +33,20 @@ interface SessionPushModule {
   addListener(event: 'onAction', listener: (action: NotificationAction) => void): EventSubscription
 }
 
-/** A notification's Mark read or Reply, which iOS hands the app to carry out. */
+/**
+ * A notification's Mark read or Reply, which iOS hands the app to carry out. The native side keeps
+ * what it asks for; `token` names it to `act` and `finishAction`.
+ */
 interface NotificationAction {
   token: string
-  conversation: string
-  action: 'markRead' | 'reply'
-  reply?: string
-  /** False for a reply while a newer notification of the conversation is still up. */
-  markRead: boolean
 }
 
 /**
- * How long a reply is given to reach the swarm. iOS allows about 26 s from waking the app, and
- * that also has to cover opening the database for the reply (about 2 s) and closing it after,
- * whose wait is sized to whatever is left (`closeWaitMs`). A reply still sending at the deadline is
- * left to the close, which shows it as interrupted for a retry in the app.
+ * How long a reply is given to reach the swarm: the deadline handed to the bridge's
+ * `handle_action`, where Android's buttons hand it `ACTION_DEADLINE`. iOS allows about 26 s from
+ * waking the app, and that also has to cover opening the database for the reply (about 2 s) and
+ * closing it after, whose wait is sized to whatever is left (`closeWaitMs`). A reply still sending
+ * at the deadline is left to the close, which shows it as interrupted for a retry in the app.
  */
 const REPLY_DEADLINE_MS = 12_000
 
@@ -139,62 +139,19 @@ export function followNotificationPrefs(store: SessionStore): void {
   store.subscribe(apply)
 }
 
-/** Whether message `id` reaches the swarm before `timeoutMs`: false once it fails, or then. */
-function sent(
-  client: Pick<SessionClient, 'onEvent'>,
-  id: Promise<number>,
-  timeoutMs: number,
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    // Listening before the id is known: the states after the send can arrive before it resolves.
-    const seen = new Map<number, string>()
-    let messageId: number | null = null
-    const settle = (result: boolean) => {
-      clearTimeout(timer)
-      stop()
-      resolve(result)
-    }
-    const check = () => {
-      const state = messageId === null ? undefined : seen.get(messageId)
-      if (state === 'sent') settle(true)
-      else if (state !== undefined && state !== 'pending' && state !== 'sending') settle(false)
-    }
-    const stop = client.onEvent((event) => {
-      if (event.type !== 'messages-updated') return
-      for (const message of event.messages) seen.set(message.id, message.sendState)
-      check()
-    })
-    const timer = setTimeout(() => settle(false), timeoutMs)
-    id.then(
-      (known) => {
-        messageId = known
-        check()
-      },
-      () => settle(false),
-    )
-  })
-}
-
 /**
- * Carries out Mark read and Reply from a message's notification with the app's own Client: iOS
- * wakes the app for them, and holds the action open until it is told it is over. A reply marks the
- * conversation read too, as legacy iOS's does, and counts as done once it has reached the swarm.
+ * Carries out Mark read and Reply from a message's notification on the app's own Client: iOS wakes
+ * the app for them, and holds the action open until it is told it is over. The bridge does the
+ * work, as it does for Android's buttons (`act`): a reply marks the conversation read too, as
+ * legacy iOS's does, and counts as done once it has reached the swarm.
  *
  * The app is usually off the screen with its database closed when the action arrives, so the work
  * runs through `whileOpen`, which opens it for the action and closes it again after.
  */
-export function followNotificationActions(
-  client: Pick<SessionClient, 'markRead' | 'sendMessage' | 'onEvent'>,
-  whileOpen: WhileOpen,
-): void {
+export function followNotificationActions(whileOpen: WhileOpen): void {
   if (SessionPush === null) return
-  SessionPush.addListener('onAction', ({ token, conversation, action, reply, markRead }) => {
-    const run = async (): Promise<boolean> => {
-      if (markRead) await client.markRead(conversation)
-      if (action !== 'reply' || reply === undefined) return true
-      return sent(client, client.sendMessage(conversation, { body: reply }), REPLY_DEADLINE_MS)
-    }
-    void whileOpen(run)
+  SessionPush.addListener('onAction', ({ token }) => {
+    void whileOpen(() => SessionPush.act(token, REPLY_DEADLINE_MS))
       .catch(() => false)
       .then((done) => {
         SessionPush.finishAction(token, done)

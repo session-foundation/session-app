@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <session/push/notifications.hpp>
+#include <session_bridge/notification_action.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -132,27 +133,6 @@ struct NotificationRefresh {
 /// Blocks: never on the Client's own loop.
 NotificationRefresh refresh_notifications(
         session::client::Client& client, session::push::Notifications& notifications);
-
-/// What a notification's button asks for: its conversation marked read, or a reply sent there.
-struct NotificationAction {
-    /// The conversation, as its string id: a message notification's thread.
-    std::string conversation;
-    /// The reply to send, or nullopt to mark read only.
-    std::optional<std::string> reply;
-    /// Whether to mark the conversation read: always for Mark read, and for a reply unless a newer
-    /// notification of the conversation is still up, so that the rest can be answered one by one.
-    bool mark_read = true;
-};
-
-struct ActionResult {
-    /// Done: marked read, and for a reply, the reply accepted by the swarm.
-    bool done = false;
-    /// What happened, in words for the log: never message content.
-    std::string why;
-    /// Notifications to take down now that the conversation is read: the one acted on and any
-    /// other of its messages', as `Notifications::stale` reports them.
-    std::vector<std::string> stale;
-};
 
 /// How long a notification's action may take, inside what either OS lets a process run for once
 /// it has been woken for one.

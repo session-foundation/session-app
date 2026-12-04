@@ -35,6 +35,12 @@ const NOTIFICATION_SERVICE_TARGET = 'SessionNotificationService'
 /** Where the extension's sources live, relative to apps/mobile. */
 const SOURCE_DIR = 'notification-service'
 
+/** Where the sources the extension shares with the app's module live, relative to apps/mobile. */
+const SHARED_DIR = 'modules/session-push/ios'
+
+/** The sources it shares with the app: what both put on a notification. */
+const SHARED_FILES = ['NotificationFields.h', 'NotificationFields.mm']
+
 /** The libsession headers the push handler's includes reach, relative to the repository root. */
 const HEADER_DIRS = [
   'packages/bridge-core/include',
@@ -120,6 +126,8 @@ export const withNotificationService: ConfigPlugin<NotificationServiceOptions> =
       for (const file of ['NotificationService.mm', 'PushWords.generated.h', 'Info.plist']) {
         copyFileSync(join(source, file), join(target, file))
       }
+      const shared = join(mod.modRequest.projectRoot, SHARED_DIR)
+      for (const file of SHARED_FILES) copyFileSync(join(shared, file), join(target, file))
       writeFileSync(
         join(target, `${NOTIFICATION_SERVICE_TARGET}.entitlements`),
         extensionEntitlements(options),
@@ -144,7 +152,13 @@ export const withNotificationService: ConfigPlugin<NotificationServiceOptions> =
       `${options.bundleId}.NotificationServiceExtension`,
     )
     const group = project.addPbxGroup(
-      ['NotificationService.mm', 'PushWords.generated.h', 'Info.plist', `${name}.entitlements`],
+      [
+        'NotificationService.mm',
+        'PushWords.generated.h',
+        ...SHARED_FILES,
+        'Info.plist',
+        `${name}.entitlements`,
+      ],
       name,
       name,
     )
@@ -152,7 +166,7 @@ export const withNotificationService: ConfigPlugin<NotificationServiceOptions> =
     project.addToPbxGroup(group.uuid, mainGroup)
 
     project.addBuildPhase(
-      ['NotificationService.mm'],
+      ['NotificationService.mm', 'NotificationFields.mm'],
       'PBXSourcesBuildPhase',
       'Sources',
       target.uuid,

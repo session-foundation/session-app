@@ -16,14 +16,6 @@ enum AppGroup {
   static let inFrontUntilKey = "session.push.inFrontUntil"
   static let openConversationKey = "session.push.openConversation"
   static let soundKey = "session.push.sound"
-  /// The userInfo key a notification's id goes under, by which it is taken down; the extension's
-  /// too.
-  static let notificationIdKey = "session_id"
-  /// The userInfo key the message a tap lands on goes under; the extension's too.
-  static let messageIdKey = "session_message"
-  /// The category a message's notification is posted under, which carries Mark read and Reply;
-  /// the extension's too.
-  static let messageCategory = "session-message"
 
   /// How long the lease lasts without being renewed, and how often the app renews it. Long enough
   /// that a renewal is never missed in practice; short enough that a crash, which cannot clear it,

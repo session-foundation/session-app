@@ -838,6 +838,7 @@ describeEcho('the generated converters', () => {
         notification: {
           id: 'hash-1',
           kind: 'message',
+          thread: '05' + 'ab'.repeat(32),
           conversationId: '05' + 'ab'.repeat(32),
           messageId: 42,
           sender: 'Bob',
@@ -852,7 +853,13 @@ describeEcho('the generated converters', () => {
       type: 'event',
       event: {
         type: 'notification',
-        notification: { id: 'hash-2', kind: 'request', attachments: 0, timestamp: 1 },
+        notification: {
+          id: 'hash-2',
+          kind: 'request',
+          thread: 'message-requests',
+          attachments: 0,
+          timestamp: 1,
+        },
       },
     },
     { type: 'event', event: { type: 'notifications-stale', ids: ['hash-1', 'message-7'] } },
