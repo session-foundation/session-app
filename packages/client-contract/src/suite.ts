@@ -1158,6 +1158,20 @@ export function runSessionClientContract(
       )
     })
 
+    it('keeps notifying once a close that waited for a send is called off', async () => {
+      const { client, conversationId, receive } = await harness.receivesMessages()
+      await client.sendMessage(conversationId, { body: 'still going' })
+      const closing = client.closeClient(10_000)
+      await client.reopenClient()
+      expect((await closing).closed).toBe(false)
+
+      const seen = collect(client)
+      await receive({ body: 'after the close', timestamp: Date.now() })
+      await eventually(() => notificationsOf(seen.events).length > 0)
+      expect(notificationsOf(seen.events).map((n) => n.body)).toEqual(['after the close'])
+      seen.stop()
+    })
+
     it('leaves a send the close did not wait out interrupted once reopened', async () => {
       const { alice, bobId } = await harness.friends()
       await alice.sendMessage(bobId, { body: 'cut off' })

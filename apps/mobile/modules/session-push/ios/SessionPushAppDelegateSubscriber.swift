@@ -162,13 +162,16 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
       if done {
         center.removeDeliveredNotifications(withIdentifiers: [entry.action.notification])
       } else if entry.action.reply != nil {
+        // Under a name of its own, and with no message id: `takeDown`, which may still be removing
+        // what the action made stale, matches by both and would take this down with them.
+        center.removeDeliveredNotifications(withIdentifiers: [entry.action.notification])
         let content = UNMutableNotificationContent()
         content.title = AppGroup.word("appName")
         content.body = AppGroup.word("replyFailed")
         content.threadIdentifier = entry.action.conversation
         center.add(
           UNNotificationRequest(
-            identifier: entry.action.notification, content: content, trigger: nil))
+            identifier: "reply-failed-\(entry.action.token)", content: content, trigger: nil))
       }
       entry.done()
       if entry.task != .invalid { UIApplication.shared.endBackgroundTask(entry.task) }
