@@ -70,6 +70,12 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
     case 'log':
       return state
 
+    // Posted, taken down and counted by the platform (`followNotifications`), not drawn.
+    case 'notification':
+    case 'notifications-stale':
+    case 'badge':
+      return state
+
     default:
       // A new SessionEvent arm is a compile error here, as it is in the shim and the fake.
       // Still returns state: a bridge newer than the app is survivable.
@@ -257,7 +263,7 @@ function removeConversation(state: SessionState, id: ConversationId): SessionSta
 }
 
 /** History's order: by timestamp, then id, so messages sharing a timestamp keep one order. */
-function compareMessages(a: Message, b: Message): number {
+export function compareMessages(a: Message, b: Message): number {
   return a.timestamp - b.timestamp || a.id - b.id
 }
 

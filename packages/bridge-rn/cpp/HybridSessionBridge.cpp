@@ -2,6 +2,13 @@
 
 #include "JsMediaSource.hpp"
 #include "MediaSource.hpp"
+// Both platforms carry out a notification's action on the running bridge, and Android hands it a
+// push too. Only Android may open a Client of its own in this process, which `lock_database` keeps
+// from opening beside this one: iOS's notification extension is another process.
+#include "AppBridge.hpp"
+#ifdef __ANDROID__
+#include "PushTarget.hpp"
+#endif
 
 #include <NitroModules/JSICache.hpp>
 #include <session_bridge/client_bridge.hpp>
@@ -10,9 +17,11 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace margelo::nitro::session::bridge::rn {
@@ -288,6 +297,8 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
         init.network.router = router_of(*options.router);
     if (options.deviceType)
         init.device_type = device_type_name(*options.deviceType);
+    if (options.notificationYou)
+        init.notification_you = *options.notificationYou;
     if (options.logLevel)
         init.log_level = log_level_name(*options.logLevel);
     init.thumbnail_edge_px = options.thumbnailEdgePx;
@@ -298,8 +309,19 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
         init.raw_key = key_from_hex(*options.rawKeyHex);
     else if (options.password)
         init.password = *options.password;
+#if defined(__APPLE__)
+    // The database is in the app group, which the notification extension shares.
+    init.plaintext_header_when_new = true;
+#endif
     init.on_database_replaced = ::session_bridge_rn::forget_media;
 
+#ifdef __ANDROID__
+    // A push or a reply from a notification may have a Client of its own open on this database,
+    // and this one must not open beside it. Waited out on the JavaScript thread, which is not the
+    // one Android watches for a hang, and the app has nothing to draw until its Client is open.
+    // Held until the bridge is registered, so a push from then on is handled on it.
+    auto database = ::session_bridge_rn::lock_database();
+#endif
     _bridge = std::make_unique<::session_bridge::ClientBridge>(
             std::move(init), [sink = _sink](::session_bridge::Frame frame) {
                 // This runs on Core's loop. The frame is moved into the job and becomes a
@@ -321,12 +343,23 @@ void HybridSessionBridge::init(const SessionBridgeOptions& options) {
             });
     _media = std::make_shared<::session_bridge_rn::BridgeMediaSource>(*_bridge);
     ::session_bridge_rn::set_media_source(_media);
+    ::session_bridge_rn::set_push_bridge(_bridge.get());
     _opened = true;
 }
 
 void HybridSessionBridge::call(::session_bridge::Request request) {
     if (!_bridge)
         throw std::runtime_error{"call() before init()"};
+#ifdef __ANDROID__
+    // A discard deletes the database and opens a new one, so it holds the database lock as init()
+    // and close() do. A push or action finds no Client on this bridge only when the app has none,
+    // as after a database that would not open, and then opens its own under this lock: a discard
+    // without it would delete the files under that Client and open beside it. Taken before call()
+    // takes the bridge's own lock, the order a push takes them.
+    std::unique_lock<std::mutex> database;
+    if (std::holds_alternative<::session_bridge::DiscardAccountCommand>(request.command))
+        database = ::session_bridge_rn::lock_database();
+#endif
     _bridge->call(std::move(request));
 }
 
@@ -507,6 +540,13 @@ void HybridSessionBridge::close() {
         ::session_bridge_rn::clear_media_source(_media.get());
         _media->detach();
     }
+#ifdef __ANDROID__
+    // Held until the Client is destroyed, so a push arriving now does not open its own beside it.
+    auto database = _bridge ? ::session_bridge_rn::lock_database() : std::unique_lock<std::mutex>{};
+#endif
+    // Waits for a push or an action being handled on the bridge, which the bridge must outlive.
+    if (_bridge)
+        ::session_bridge_rn::clear_push_bridge(_bridge.get());
     // Destroy before dropping the sink: destroying joins Core's loop, so nothing can be
     // produced afterwards, and a frame in flight still has somewhere to go.
     _bridge.reset();

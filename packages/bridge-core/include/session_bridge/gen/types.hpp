@@ -519,6 +519,103 @@ struct BoolResult {
             value{std::move(value_)} {}
 };
 
+/// What a notification shows: the sender's name and the message, the name only, or neither -- a
+/// generic "You've got a new message". libsession keeps it with the device's local settings and
+/// applies it when it decides what a push shows.
+enum class NotificationContent {
+    name_and_content,
+    name_only,
+    none,
+};
+
+template <>
+struct EnumTraits<NotificationContent> {
+    static constexpr std::string_view name = "NotificationContent";
+    static constexpr std::array<std::string_view, 3> names{"nameAndContent", "nameOnly", "none"};
+
+    static constexpr std::string_view to_string(NotificationContent value) {
+        return names[static_cast<std::size_t>(value)];
+    }
+
+    static constexpr std::optional<NotificationContent> parse(std::string_view text) {
+        for (std::size_t i = 0; i < names.size(); i++)
+            if (names[i] == text)
+                return static_cast<NotificationContent>(i);
+        return std::nullopt;
+    }
+};
+
+struct NotificationContentResult {
+    static constexpr std::string_view type_tag = "notificationContent";
+
+    ::session_bridge::NotificationContent content;
+
+    explicit NotificationContentResult(::session_bridge::NotificationContent content_) :
+            content{std::move(content_)} {}
+};
+
+/// The sound an iOS notification plays: one of legacy iOS's notification sounds, or `none`. Android
+/// sets sounds per notification channel in its own settings, and desktop has an on or off switch,
+/// so only iOS chooses one. libsession keeps it with the device's local settings, as the number
+/// legacy iOS stored, so a choice made there carries over.
+enum class NotificationSound {
+    none,
+    note,
+    aurora,
+    bamboo,
+    chord,
+    circles,
+    complete,
+    hello,
+    input,
+    keys,
+    popcorn,
+    pulse,
+    synth,
+};
+
+template <>
+struct EnumTraits<NotificationSound> {
+    static constexpr std::string_view name = "NotificationSound";
+    static constexpr std::array<std::string_view, 13> names{"none", "note", "aurora", "bamboo", "chord", "circles", "complete", "hello", "input", "keys", "popcorn", "pulse", "synth"};
+
+    static constexpr std::string_view to_string(NotificationSound value) {
+        return names[static_cast<std::size_t>(value)];
+    }
+
+    static constexpr std::optional<NotificationSound> parse(std::string_view text) {
+        for (std::size_t i = 0; i < names.size(); i++)
+            if (names[i] == text)
+                return static_cast<NotificationSound>(i);
+        return std::nullopt;
+    }
+};
+
+struct NotificationSoundResult {
+    static constexpr std::string_view type_tag = "notificationSound";
+
+    ::session_bridge::NotificationSound sound;
+
+    explicit NotificationSoundResult(::session_bridge::NotificationSound sound_) :
+            sound{std::move(sound_)} {}
+};
+
+/// How `closeClient` went. `closed` is false when `reopenClient` cancelled it while it waited.
+/// `waitedMs` is how long it waited for outbound work, `closeMs` how long destroying the Client
+/// took, and `outboundBusy` whether outbound work was still in flight when it did: a send that
+/// will show as interrupted when the Client is back.
+struct ClientClosedResult {
+    static constexpr std::string_view type_tag = "clientClosed";
+
+    bool closed;
+    double waited_ms;
+    double close_ms;
+    bool outbound_busy;
+
+    ClientClosedResult(bool closed_, double waited_ms_, double close_ms_, bool outbound_busy_) :
+            closed{std::move(closed_)}, waited_ms{std::move(waited_ms_)}, close_ms{std::move(close_ms_)}, outbound_busy{std::move(outbound_busy_)} {}
+};
+
 /// The answer to a seed read once the recovery password is hidden: see `hideRecoveryPassword`.
 struct SeedHiddenResult {
     static constexpr std::string_view type_tag = "seedHidden";
@@ -801,6 +898,9 @@ using Result = std::variant<
         HexResult,
         PrefResult,
         BoolResult,
+        NotificationContentResult,
+        NotificationSoundResult,
+        ClientClosedResult,
         SeedHiddenResult,
         PathResult,
         ByteCountResult,
@@ -927,6 +1027,121 @@ struct MessagesAddedSessionEvent {
 
     explicit MessagesAddedSessionEvent(std::vector<::session_bridge::Message> messages_) :
             messages{std::move(messages_)} {}
+};
+
+enum class IncomingNotificationKind {
+    message,
+    request,
+};
+
+template <>
+struct EnumTraits<IncomingNotificationKind> {
+    static constexpr std::string_view name = "IncomingNotificationKind";
+    static constexpr std::array<std::string_view, 2> names{"message", "request"};
+
+    static constexpr std::string_view to_string(IncomingNotificationKind value) {
+        return names[static_cast<std::size_t>(value)];
+    }
+
+    static constexpr std::optional<IncomingNotificationKind> parse(std::string_view text) {
+        for (std::size_t i = 0; i < names.size(); i++)
+            if (names[i] == text)
+                return static_cast<IncomingNotificationKind>(i);
+        return std::nullopt;
+    }
+};
+
+/// The kind of a notified message's first attachment, for the platform's placeholder word.
+enum class NotificationAttachment {
+    image,
+    animated,
+    video,
+    audio,
+    voice,
+    file,
+};
+
+template <>
+struct EnumTraits<NotificationAttachment> {
+    static constexpr std::string_view name = "NotificationAttachment";
+    static constexpr std::array<std::string_view, 6> names{"image", "animated", "video", "audio", "voice", "file"};
+
+    static constexpr std::string_view to_string(NotificationAttachment value) {
+        return names[static_cast<std::size_t>(value)];
+    }
+
+    static constexpr std::optional<NotificationAttachment> parse(std::string_view text) {
+        for (std::size_t i = 0; i < names.size(); i++)
+            if (names[i] == text)
+                return static_cast<NotificationAttachment>(i);
+        return std::nullopt;
+    }
+};
+
+/// A notification to post for a message that arrived while the app runs, as libsession decided it
+/// (its push `decide`): the same rules as a push, so a muted conversation, a blocked sender, a
+/// request after its first message and a message already read are never posted, and a message a push
+/// already showed is not posted twice. Each platform writes the words, in the person's language.
+///
+/// - `message`: from `sender`, saying `body`, or carrying `attachments` of which the first is
+///   `attachment`. `sender` is absent when the content setting hides names; `body` and the
+///   attachments when it hides content.
+/// - `request`: the first message of a message request, shown with neither sender nor content.
+///
+/// `id` names it for a later `notifications-stale`. `thread` is the group the platform shows it
+/// in, as libsession names it: a message's conversation, or the one every request shares.
+/// `conversationId` is the conversation a `message` belongs to, and `messageId` the message, which
+/// tapping it lands on; both absent for a request, which opens the requests list.
+struct IncomingNotification {
+    std::string id;
+    ::session_bridge::IncomingNotificationKind kind;
+    std::string thread;
+    std::optional<std::string> conversation_id;
+    std::optional<double> message_id;
+    std::optional<std::string> sender;
+    std::optional<std::string> body;
+    std::optional<::session_bridge::NotificationAttachment> attachment;
+    double attachments;
+    double timestamp;
+
+    IncomingNotification(std::string id_, ::session_bridge::IncomingNotificationKind kind_, std::string thread_, std::optional<std::string> conversation_id_, std::optional<double> message_id_, std::optional<std::string> sender_, std::optional<std::string> body_, std::optional<::session_bridge::NotificationAttachment> attachment_, double attachments_, double timestamp_) :
+            id{std::move(id_)}, kind{std::move(kind_)}, thread{std::move(thread_)}, conversation_id{std::move(conversation_id_)}, message_id{std::move(message_id_)}, sender{std::move(sender_)}, body{std::move(body_)}, attachment{std::move(attachment_)}, attachments{std::move(attachments_)}, timestamp{std::move(timestamp_)} {}
+};
+
+/// A message arrived while the app runs that libsession says to notify about: see
+/// `IncomingNotification`. Not for messages from before this device first had the account, so
+/// the history a restore fetches is never announced; a message arriving late, from a slow or
+/// retried send, still is. After the `messages-added` that carried it.
+struct NotificationSessionEvent {
+    static constexpr std::string_view type_tag = "notification";
+
+    ::session_bridge::IncomingNotification notification;
+
+    explicit NotificationSessionEvent(::session_bridge::IncomingNotification notification_) :
+            notification{std::move(notification_)} {}
+};
+
+/// Notifications posted earlier, by this process or a push, whose messages have since been read
+/// or deleted, here or on another device: take them down. Each id is reported once.
+struct NotificationsStaleSessionEvent {
+    static constexpr std::string_view type_tag = "notifications-stale";
+
+    std::vector<std::string> ids;
+
+    explicit NotificationsStaleSessionEvent(std::vector<std::string> ids_) :
+            ids{std::move(ids_)} {}
+};
+
+/// The count an app icon shows: unread messages, each message request counted once, leaving out
+/// muted and blocked conversations. Sent each time it changes, the first time once messages arrive
+/// or are read.
+struct BadgeSessionEvent {
+    static constexpr std::string_view type_tag = "badge";
+
+    double count;
+
+    explicit BadgeSessionEvent(double count_) :
+            count{std::move(count_)} {}
 };
 
 struct MessagesUpdatedSessionEvent {
@@ -1079,6 +1294,9 @@ using SessionEvent = std::variant<
         ConversationUpdatedSessionEvent,
         ConversationRemovedSessionEvent,
         MessagesAddedSessionEvent,
+        NotificationSessionEvent,
+        NotificationsStaleSessionEvent,
+        BadgeSessionEvent,
         MessagesUpdatedSessionEvent,
         HistoryReplacedSessionEvent,
         AttachmentProgressSessionEvent,
@@ -1407,14 +1625,142 @@ struct PollOnceCommand {
     static constexpr std::string_view type_tag = "pollOnce";
 };
 
+/// Closes the database before the OS suspends the process: destroys the Client once it has no
+/// outbound work left or after `waitMs`, whichever is first. Destroying it waits for whatever SQL
+/// Core is running, which is never interrupted: a statement that runs that long is a bug to find,
+/// and iOS's crash report for the kill is how it is found.
+///
+/// For iOS, which kills a suspended app holding a lock on a file in its shared container
+/// (0xdead10cc), and the database is in the app group so the notification extension can open
+/// it. While it waits, the Client works as before and `reopenClient` cancels the close; once it is
+/// destroying, every request but `reopenClient` is refused at once rather than left waiting.
+/// Answers `clientClosed`.
+struct CloseClientCommand {
+    static constexpr std::string_view type_tag = "closeClient";
+
+    double wait_ms;
+
+    explicit CloseClientCommand(double wait_ms_) :
+            wait_ms{std::move(wait_ms_)} {}
+};
+
+/// Undoes `closeClient`: cancels it while it is still waiting for outbound work, or builds the
+/// Client again and attaches its network once it has closed. Answers `ok` when the Client is
+/// there again; nothing to do if it never closed.
+struct ReopenClientCommand {
+    static constexpr std::string_view type_tag = "reopenClient";
+};
+
+/// Stops or restarts fetching new messages: no polling and no swarm subscription while off, and
+/// whatever the subscribed node still pushes is ignored, to be fetched by the first poll after
+/// receiving restarts. Sends and uploads carry on. For iOS, as the app leaves the screen, so that
+/// its notification extension receives meanwhile. Answers `ok`; refused while the Client is
+/// closed. A Client built again by `reopenClient` receives.
+struct SetReceivingCommand {
+    static constexpr std::string_view type_tag = "setReceiving";
+
+    bool on;
+
+    explicit SetReceivingCommand(bool on_) :
+            on{std::move(on_)} {}
+};
+
+/// The push server's name for the service that delivers a device's pushes. `apns-sandbox` is APNs
+/// for a build signed for development, whose tokens production APNs refuses.
+enum class PushService {
+    apns,
+    apns_sandbox,
+    firebase,
+    huawei,
+};
+
+template <>
+struct EnumTraits<PushService> {
+    static constexpr std::string_view name = "PushService";
+    static constexpr std::array<std::string_view, 4> names{"apns", "apns-sandbox", "firebase", "huawei"};
+
+    static constexpr std::string_view to_string(PushService value) {
+        return names[static_cast<std::size_t>(value)];
+    }
+
+    static constexpr std::optional<PushService> parse(std::string_view text) {
+        for (std::size_t i = 0; i < names.size(); i++)
+            if (names[i] == text)
+                return static_cast<PushService>(i);
+        return std::nullopt;
+    }
+};
+
+/// Subscribes this device to pushes for the account through `service`, or renews or changes its
+/// subscription; `token` is what the service issued (an APNs token in hex, an FCM or Huawei token
+/// as given). Sends only when needed: nothing is sent when the stored subscription already
+/// matches and is under a day old, so this is cheap to call on every launch. A changed token
+/// unsubscribes the old one too.
+///
+/// Answers `bool`: true when a request went out and was accepted, false when nothing needed
+/// sending. Refused without a network or an account.
+///
+/// `force` sends whatever is stored. A reinstall on iOS can keep the database, which lives in the
+/// app group, while the push server has dropped the subscription; the stored one then matches
+/// and nothing would be sent for up to a day.
 struct SetPushTokenCommand {
     static constexpr std::string_view type_tag = "setPushToken";
 
-    std::string platform;
+    ::session_bridge::PushService service;
     std::string token;
+    std::optional<bool> force;
 
-    SetPushTokenCommand(std::string platform_, std::string token_) :
-            platform{std::move(platform_)}, token{std::move(token_)} {}
+    SetPushTokenCommand(::session_bridge::PushService service_, std::string token_, std::optional<bool> force_) :
+            service{std::move(service_)}, token{std::move(token_)}, force{std::move(force_)} {}
+};
+
+/// Removes this device's push subscription, as when somebody leaves Instant. Answers `ok`
+/// once the push server has accepted the removal, or at once when there was none to remove.
+struct ClearPushTokenCommand {
+    static constexpr std::string_view type_tag = "clearPushToken";
+};
+
+/// What notifications on this device show. Answers `notificationContent`; `nameAndContent` until
+/// somebody chooses. Refused without an account, whose local settings hold it.
+struct GetNotificationContentCommand {
+    static constexpr std::string_view type_tag = "getNotificationContent";
+};
+
+/// Stores what notifications on this device show. Answers `ok`. Refused without an account.
+struct SetNotificationContentCommand {
+    static constexpr std::string_view type_tag = "setNotificationContent";
+
+    ::session_bridge::NotificationContent content;
+
+    explicit SetNotificationContentCommand(::session_bridge::NotificationContent content_) :
+            content{std::move(content_)} {}
+};
+
+/// The sound iOS notifications on this device play. Answers `notificationSound`; `note` until
+/// somebody chooses, and for a stored sound this list does not have. Refused without an account.
+struct GetNotificationSoundCommand {
+    static constexpr std::string_view type_tag = "getNotificationSound";
+};
+
+/// Stores the sound iOS notifications play. Answers `ok`. Refused without an account.
+struct SetNotificationSoundCommand {
+    static constexpr std::string_view type_tag = "setNotificationSound";
+
+    ::session_bridge::NotificationSound sound;
+
+    explicit SetNotificationSoundCommand(::session_bridge::NotificationSound sound_) :
+            sound{std::move(sound_)} {}
+};
+
+/// The person's own word for themselves, in their language (`You` in English), which a mention of
+/// them becomes in a notification's body. Answers `ok`. Until it is set, `You`.
+struct SetNotificationYouCommand {
+    static constexpr std::string_view type_tag = "setNotificationYou";
+
+    std::string you;
+
+    explicit SetNotificationYouCommand(std::string you_) :
+            you{std::move(you_)} {}
 };
 
 /// Interpret a push payload far enough to notify. Answering from the payload alone matters on
@@ -1874,7 +2220,16 @@ using Command = std::variant<
         GetNetworkStatusCommand,
         SetPollIntervalCommand,
         PollOnceCommand,
+        CloseClientCommand,
+        ReopenClientCommand,
+        SetReceivingCommand,
         SetPushTokenCommand,
+        ClearPushTokenCommand,
+        GetNotificationContentCommand,
+        SetNotificationContentCommand,
+        GetNotificationSoundCommand,
+        SetNotificationSoundCommand,
+        SetNotificationYouCommand,
         HandlePushPayloadCommand,
         GetConversationsCommand,
         GetMessageRequestsCommand,

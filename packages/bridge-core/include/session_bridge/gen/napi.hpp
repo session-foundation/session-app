@@ -608,6 +608,92 @@ struct Codec<::session_bridge::BoolResult> {
 };
 
 template <>
+struct Codec<::session_bridge::NotificationContent> {
+    static constexpr std::string_view name = "NotificationContent";
+    static Napi::Value to(Napi::Env env, ::session_bridge::NotificationContent value) {
+        auto text = ::session_bridge::EnumTraits<::session_bridge::NotificationContent>::to_string(value);
+        return Napi::String::New(env, text.data(), text.size());
+    }
+    static ::session_bridge::NotificationContent from(const Napi::Value& value, std::string_view where) {
+        std::string text = Codec<std::string>::from(value, where);
+        auto parsed = ::session_bridge::EnumTraits<::session_bridge::NotificationContent>::parse(text);
+        if (!parsed)
+            throw std::invalid_argument(std::string{where} + ": \"" + text + "\" is not a NotificationContent");
+        return *parsed;
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationContentResult> {
+    static constexpr std::string_view name = "NotificationContentResult";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::NotificationContentResult& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::NotificationContentResult::type_tag.data(), ::session_bridge::NotificationContentResult::type_tag.size()));
+        obj.Set("content", Codec<::session_bridge::NotificationContent>::to(env, value.content));
+        return obj;
+    }
+    static ::session_bridge::NotificationContentResult from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::NotificationContentResult(
+                Codec<::session_bridge::NotificationContent>::from(obj.Get("content"), "NotificationContentResult.content"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationSound> {
+    static constexpr std::string_view name = "NotificationSound";
+    static Napi::Value to(Napi::Env env, ::session_bridge::NotificationSound value) {
+        auto text = ::session_bridge::EnumTraits<::session_bridge::NotificationSound>::to_string(value);
+        return Napi::String::New(env, text.data(), text.size());
+    }
+    static ::session_bridge::NotificationSound from(const Napi::Value& value, std::string_view where) {
+        std::string text = Codec<std::string>::from(value, where);
+        auto parsed = ::session_bridge::EnumTraits<::session_bridge::NotificationSound>::parse(text);
+        if (!parsed)
+            throw std::invalid_argument(std::string{where} + ": \"" + text + "\" is not a NotificationSound");
+        return *parsed;
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationSoundResult> {
+    static constexpr std::string_view name = "NotificationSoundResult";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::NotificationSoundResult& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::NotificationSoundResult::type_tag.data(), ::session_bridge::NotificationSoundResult::type_tag.size()));
+        obj.Set("sound", Codec<::session_bridge::NotificationSound>::to(env, value.sound));
+        return obj;
+    }
+    static ::session_bridge::NotificationSoundResult from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::NotificationSoundResult(
+                Codec<::session_bridge::NotificationSound>::from(obj.Get("sound"), "NotificationSoundResult.sound"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::ClientClosedResult> {
+    static constexpr std::string_view name = "ClientClosedResult";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::ClientClosedResult& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::ClientClosedResult::type_tag.data(), ::session_bridge::ClientClosedResult::type_tag.size()));
+        obj.Set("closed", Codec<bool>::to(env, value.closed));
+        obj.Set("waitedMs", Codec<double>::to(env, value.waited_ms));
+        obj.Set("closeMs", Codec<double>::to(env, value.close_ms));
+        obj.Set("outboundBusy", Codec<bool>::to(env, value.outbound_busy));
+        return obj;
+    }
+    static ::session_bridge::ClientClosedResult from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::ClientClosedResult(
+                Codec<bool>::from(obj.Get("closed"), "ClientClosedResult.closed"),
+                Codec<double>::from(obj.Get("waitedMs"), "ClientClosedResult.waitedMs"),
+                Codec<double>::from(obj.Get("closeMs"), "ClientClosedResult.closeMs"),
+                Codec<bool>::from(obj.Get("outboundBusy"), "ClientClosedResult.outboundBusy"));
+    }
+};
+
+template <>
 struct Codec<::session_bridge::SeedHiddenResult> {
     static constexpr std::string_view name = "SeedHiddenResult";
     static Napi::Value to(Napi::Env env, const ::session_bridge::SeedHiddenResult& value) {
@@ -921,6 +1007,12 @@ struct Codec<::session_bridge::Result> {
             return Codec<::session_bridge::PrefResult>::from(value, where);
         if (tag == "bool")
             return Codec<::session_bridge::BoolResult>::from(value, where);
+        if (tag == "notificationContent")
+            return Codec<::session_bridge::NotificationContentResult>::from(value, where);
+        if (tag == "notificationSound")
+            return Codec<::session_bridge::NotificationSoundResult>::from(value, where);
+        if (tag == "clientClosed")
+            return Codec<::session_bridge::ClientClosedResult>::from(value, where);
         if (tag == "seedHidden")
             return Codec<::session_bridge::SeedHiddenResult>::from(value, where);
         if (tag == "path")
@@ -1088,6 +1180,124 @@ struct Codec<::session_bridge::MessagesAddedSessionEvent> {
 };
 
 template <>
+struct Codec<::session_bridge::IncomingNotificationKind> {
+    static constexpr std::string_view name = "IncomingNotificationKind";
+    static Napi::Value to(Napi::Env env, ::session_bridge::IncomingNotificationKind value) {
+        auto text = ::session_bridge::EnumTraits<::session_bridge::IncomingNotificationKind>::to_string(value);
+        return Napi::String::New(env, text.data(), text.size());
+    }
+    static ::session_bridge::IncomingNotificationKind from(const Napi::Value& value, std::string_view where) {
+        std::string text = Codec<std::string>::from(value, where);
+        auto parsed = ::session_bridge::EnumTraits<::session_bridge::IncomingNotificationKind>::parse(text);
+        if (!parsed)
+            throw std::invalid_argument(std::string{where} + ": \"" + text + "\" is not a IncomingNotificationKind");
+        return *parsed;
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationAttachment> {
+    static constexpr std::string_view name = "NotificationAttachment";
+    static Napi::Value to(Napi::Env env, ::session_bridge::NotificationAttachment value) {
+        auto text = ::session_bridge::EnumTraits<::session_bridge::NotificationAttachment>::to_string(value);
+        return Napi::String::New(env, text.data(), text.size());
+    }
+    static ::session_bridge::NotificationAttachment from(const Napi::Value& value, std::string_view where) {
+        std::string text = Codec<std::string>::from(value, where);
+        auto parsed = ::session_bridge::EnumTraits<::session_bridge::NotificationAttachment>::parse(text);
+        if (!parsed)
+            throw std::invalid_argument(std::string{where} + ": \"" + text + "\" is not a NotificationAttachment");
+        return *parsed;
+    }
+};
+
+template <>
+struct Codec<::session_bridge::IncomingNotification> {
+    static constexpr std::string_view name = "IncomingNotification";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::IncomingNotification& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("id", Codec<std::string>::to(env, value.id));
+        obj.Set("kind", Codec<::session_bridge::IncomingNotificationKind>::to(env, value.kind));
+        obj.Set("thread", Codec<std::string>::to(env, value.thread));
+        if (value.conversation_id)
+            obj.Set("conversationId", Codec<std::string>::to(env, *value.conversation_id));
+        if (value.message_id)
+            obj.Set("messageId", Codec<double>::to(env, *value.message_id));
+        if (value.sender)
+            obj.Set("sender", Codec<std::string>::to(env, *value.sender));
+        if (value.body)
+            obj.Set("body", Codec<std::string>::to(env, *value.body));
+        if (value.attachment)
+            obj.Set("attachment", Codec<::session_bridge::NotificationAttachment>::to(env, *value.attachment));
+        obj.Set("attachments", Codec<double>::to(env, value.attachments));
+        obj.Set("timestamp", Codec<double>::to(env, value.timestamp));
+        return obj;
+    }
+    static ::session_bridge::IncomingNotification from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::IncomingNotification(
+                Codec<std::string>::from(obj.Get("id"), "IncomingNotification.id"),
+                Codec<::session_bridge::IncomingNotificationKind>::from(obj.Get("kind"), "IncomingNotification.kind"),
+                Codec<std::string>::from(obj.Get("thread"), "IncomingNotification.thread"),
+                optional<std::string>(obj.Get("conversationId"), "IncomingNotification.conversationId"),
+                optional<double>(obj.Get("messageId"), "IncomingNotification.messageId"),
+                optional<std::string>(obj.Get("sender"), "IncomingNotification.sender"),
+                optional<std::string>(obj.Get("body"), "IncomingNotification.body"),
+                optional<::session_bridge::NotificationAttachment>(obj.Get("attachment"), "IncomingNotification.attachment"),
+                Codec<double>::from(obj.Get("attachments"), "IncomingNotification.attachments"),
+                Codec<double>::from(obj.Get("timestamp"), "IncomingNotification.timestamp"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationSessionEvent> {
+    static constexpr std::string_view name = "NotificationSessionEvent";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::NotificationSessionEvent& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::NotificationSessionEvent::type_tag.data(), ::session_bridge::NotificationSessionEvent::type_tag.size()));
+        obj.Set("notification", Codec<::session_bridge::IncomingNotification>::to(env, value.notification));
+        return obj;
+    }
+    static ::session_bridge::NotificationSessionEvent from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::NotificationSessionEvent(
+                Codec<::session_bridge::IncomingNotification>::from(obj.Get("notification"), "NotificationSessionEvent.notification"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::NotificationsStaleSessionEvent> {
+    static constexpr std::string_view name = "NotificationsStaleSessionEvent";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::NotificationsStaleSessionEvent& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::NotificationsStaleSessionEvent::type_tag.data(), ::session_bridge::NotificationsStaleSessionEvent::type_tag.size()));
+        obj.Set("ids", Codec<std::vector<std::string>>::to(env, value.ids));
+        return obj;
+    }
+    static ::session_bridge::NotificationsStaleSessionEvent from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::NotificationsStaleSessionEvent(
+                Codec<std::vector<std::string>>::from(obj.Get("ids"), "NotificationsStaleSessionEvent.ids"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::BadgeSessionEvent> {
+    static constexpr std::string_view name = "BadgeSessionEvent";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::BadgeSessionEvent& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::BadgeSessionEvent::type_tag.data(), ::session_bridge::BadgeSessionEvent::type_tag.size()));
+        obj.Set("count", Codec<double>::to(env, value.count));
+        return obj;
+    }
+    static ::session_bridge::BadgeSessionEvent from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::BadgeSessionEvent(
+                Codec<double>::from(obj.Get("count"), "BadgeSessionEvent.count"));
+    }
+};
+
+template <>
 struct Codec<::session_bridge::MessagesUpdatedSessionEvent> {
     static constexpr std::string_view name = "MessagesUpdatedSessionEvent";
     static Napi::Value to(Napi::Env env, const ::session_bridge::MessagesUpdatedSessionEvent& value) {
@@ -1237,6 +1447,12 @@ struct Codec<::session_bridge::SessionEvent> {
             return Codec<::session_bridge::ConversationRemovedSessionEvent>::from(value, where);
         if (tag == "messages-added")
             return Codec<::session_bridge::MessagesAddedSessionEvent>::from(value, where);
+        if (tag == "notification")
+            return Codec<::session_bridge::NotificationSessionEvent>::from(value, where);
+        if (tag == "notifications-stale")
+            return Codec<::session_bridge::NotificationsStaleSessionEvent>::from(value, where);
+        if (tag == "badge")
+            return Codec<::session_bridge::BadgeSessionEvent>::from(value, where);
         if (tag == "messages-updated")
             return Codec<::session_bridge::MessagesUpdatedSessionEvent>::from(value, where);
         if (tag == "history-replaced")
@@ -1641,20 +1857,179 @@ struct Codec<::session_bridge::PollOnceCommand> {
 };
 
 template <>
+struct Codec<::session_bridge::CloseClientCommand> {
+    static constexpr std::string_view name = "CloseClientCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::CloseClientCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::CloseClientCommand::type_tag.data(), ::session_bridge::CloseClientCommand::type_tag.size()));
+        obj.Set("waitMs", Codec<double>::to(env, value.wait_ms));
+        return obj;
+    }
+    static ::session_bridge::CloseClientCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::CloseClientCommand(
+                Codec<double>::from(obj.Get("waitMs"), "CloseClientCommand.waitMs"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::ReopenClientCommand> {
+    static constexpr std::string_view name = "ReopenClientCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::ReopenClientCommand& value) {
+        (void)value;
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::ReopenClientCommand::type_tag.data(), ::session_bridge::ReopenClientCommand::type_tag.size()));
+        return obj;
+    }
+    static ::session_bridge::ReopenClientCommand from(const Napi::Value& value, std::string_view where) {
+        object(value, where);
+        return ::session_bridge::ReopenClientCommand{};
+    }
+};
+
+template <>
+struct Codec<::session_bridge::SetReceivingCommand> {
+    static constexpr std::string_view name = "SetReceivingCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::SetReceivingCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::SetReceivingCommand::type_tag.data(), ::session_bridge::SetReceivingCommand::type_tag.size()));
+        obj.Set("on", Codec<bool>::to(env, value.on));
+        return obj;
+    }
+    static ::session_bridge::SetReceivingCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::SetReceivingCommand(
+                Codec<bool>::from(obj.Get("on"), "SetReceivingCommand.on"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::PushService> {
+    static constexpr std::string_view name = "PushService";
+    static Napi::Value to(Napi::Env env, ::session_bridge::PushService value) {
+        auto text = ::session_bridge::EnumTraits<::session_bridge::PushService>::to_string(value);
+        return Napi::String::New(env, text.data(), text.size());
+    }
+    static ::session_bridge::PushService from(const Napi::Value& value, std::string_view where) {
+        std::string text = Codec<std::string>::from(value, where);
+        auto parsed = ::session_bridge::EnumTraits<::session_bridge::PushService>::parse(text);
+        if (!parsed)
+            throw std::invalid_argument(std::string{where} + ": \"" + text + "\" is not a PushService");
+        return *parsed;
+    }
+};
+
+template <>
 struct Codec<::session_bridge::SetPushTokenCommand> {
     static constexpr std::string_view name = "SetPushTokenCommand";
     static Napi::Value to(Napi::Env env, const ::session_bridge::SetPushTokenCommand& value) {
         Napi::Object obj = Napi::Object::New(env);
         obj.Set("type", Napi::String::New(env, ::session_bridge::SetPushTokenCommand::type_tag.data(), ::session_bridge::SetPushTokenCommand::type_tag.size()));
-        obj.Set("platform", Codec<std::string>::to(env, value.platform));
+        obj.Set("service", Codec<::session_bridge::PushService>::to(env, value.service));
         obj.Set("token", Codec<std::string>::to(env, value.token));
+        if (value.force)
+            obj.Set("force", Codec<bool>::to(env, *value.force));
         return obj;
     }
     static ::session_bridge::SetPushTokenCommand from(const Napi::Value& value, std::string_view where) {
         Napi::Object obj = object(value, where);
         return ::session_bridge::SetPushTokenCommand(
-                Codec<std::string>::from(obj.Get("platform"), "SetPushTokenCommand.platform"),
-                Codec<std::string>::from(obj.Get("token"), "SetPushTokenCommand.token"));
+                Codec<::session_bridge::PushService>::from(obj.Get("service"), "SetPushTokenCommand.service"),
+                Codec<std::string>::from(obj.Get("token"), "SetPushTokenCommand.token"),
+                optional<bool>(obj.Get("force"), "SetPushTokenCommand.force"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::ClearPushTokenCommand> {
+    static constexpr std::string_view name = "ClearPushTokenCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::ClearPushTokenCommand& value) {
+        (void)value;
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::ClearPushTokenCommand::type_tag.data(), ::session_bridge::ClearPushTokenCommand::type_tag.size()));
+        return obj;
+    }
+    static ::session_bridge::ClearPushTokenCommand from(const Napi::Value& value, std::string_view where) {
+        object(value, where);
+        return ::session_bridge::ClearPushTokenCommand{};
+    }
+};
+
+template <>
+struct Codec<::session_bridge::GetNotificationContentCommand> {
+    static constexpr std::string_view name = "GetNotificationContentCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::GetNotificationContentCommand& value) {
+        (void)value;
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::GetNotificationContentCommand::type_tag.data(), ::session_bridge::GetNotificationContentCommand::type_tag.size()));
+        return obj;
+    }
+    static ::session_bridge::GetNotificationContentCommand from(const Napi::Value& value, std::string_view where) {
+        object(value, where);
+        return ::session_bridge::GetNotificationContentCommand{};
+    }
+};
+
+template <>
+struct Codec<::session_bridge::SetNotificationContentCommand> {
+    static constexpr std::string_view name = "SetNotificationContentCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::SetNotificationContentCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::SetNotificationContentCommand::type_tag.data(), ::session_bridge::SetNotificationContentCommand::type_tag.size()));
+        obj.Set("content", Codec<::session_bridge::NotificationContent>::to(env, value.content));
+        return obj;
+    }
+    static ::session_bridge::SetNotificationContentCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::SetNotificationContentCommand(
+                Codec<::session_bridge::NotificationContent>::from(obj.Get("content"), "SetNotificationContentCommand.content"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::GetNotificationSoundCommand> {
+    static constexpr std::string_view name = "GetNotificationSoundCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::GetNotificationSoundCommand& value) {
+        (void)value;
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::GetNotificationSoundCommand::type_tag.data(), ::session_bridge::GetNotificationSoundCommand::type_tag.size()));
+        return obj;
+    }
+    static ::session_bridge::GetNotificationSoundCommand from(const Napi::Value& value, std::string_view where) {
+        object(value, where);
+        return ::session_bridge::GetNotificationSoundCommand{};
+    }
+};
+
+template <>
+struct Codec<::session_bridge::SetNotificationSoundCommand> {
+    static constexpr std::string_view name = "SetNotificationSoundCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::SetNotificationSoundCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::SetNotificationSoundCommand::type_tag.data(), ::session_bridge::SetNotificationSoundCommand::type_tag.size()));
+        obj.Set("sound", Codec<::session_bridge::NotificationSound>::to(env, value.sound));
+        return obj;
+    }
+    static ::session_bridge::SetNotificationSoundCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::SetNotificationSoundCommand(
+                Codec<::session_bridge::NotificationSound>::from(obj.Get("sound"), "SetNotificationSoundCommand.sound"));
+    }
+};
+
+template <>
+struct Codec<::session_bridge::SetNotificationYouCommand> {
+    static constexpr std::string_view name = "SetNotificationYouCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::SetNotificationYouCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::SetNotificationYouCommand::type_tag.data(), ::session_bridge::SetNotificationYouCommand::type_tag.size()));
+        obj.Set("you", Codec<std::string>::to(env, value.you));
+        return obj;
+    }
+    static ::session_bridge::SetNotificationYouCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::SetNotificationYouCommand(
+                Codec<std::string>::from(obj.Get("you"), "SetNotificationYouCommand.you"));
     }
 };
 
@@ -2400,8 +2775,26 @@ struct Codec<::session_bridge::Command> {
             return Codec<::session_bridge::SetPollIntervalCommand>::from(value, where);
         if (tag == "pollOnce")
             return Codec<::session_bridge::PollOnceCommand>::from(value, where);
+        if (tag == "closeClient")
+            return Codec<::session_bridge::CloseClientCommand>::from(value, where);
+        if (tag == "reopenClient")
+            return Codec<::session_bridge::ReopenClientCommand>::from(value, where);
+        if (tag == "setReceiving")
+            return Codec<::session_bridge::SetReceivingCommand>::from(value, where);
         if (tag == "setPushToken")
             return Codec<::session_bridge::SetPushTokenCommand>::from(value, where);
+        if (tag == "clearPushToken")
+            return Codec<::session_bridge::ClearPushTokenCommand>::from(value, where);
+        if (tag == "getNotificationContent")
+            return Codec<::session_bridge::GetNotificationContentCommand>::from(value, where);
+        if (tag == "setNotificationContent")
+            return Codec<::session_bridge::SetNotificationContentCommand>::from(value, where);
+        if (tag == "getNotificationSound")
+            return Codec<::session_bridge::GetNotificationSoundCommand>::from(value, where);
+        if (tag == "setNotificationSound")
+            return Codec<::session_bridge::SetNotificationSoundCommand>::from(value, where);
+        if (tag == "setNotificationYou")
+            return Codec<::session_bridge::SetNotificationYouCommand>::from(value, where);
         if (tag == "handlePushPayload")
             return Codec<::session_bridge::HandlePushPayloadCommand>::from(value, where);
         if (tag == "getConversations")

@@ -6,14 +6,22 @@ import type {
   Message,
   MessagePage,
   NetworkPaths,
+  NotificationContent,
+  NotificationSound,
   OutgoingMessage,
   SendPlan,
   SessionClient,
 } from '@session/client'
-import { MESSAGE_NOT_FOUND, SessionClientError } from '@session/client'
+import { CLIENT_CLOSED, MESSAGE_NOT_FOUND, SessionClientError } from '@session/client'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 
-import { applyEvent, mergePages, recordRefusal, withoutHistory } from './applyEvent'
+import {
+  applyEvent,
+  compareMessages,
+  mergePages,
+  recordRefusal,
+  withoutHistory,
+} from './applyEvent'
 import { classifyStartupFailure, type StartupFailureKind } from './startupFailure'
 import {
   emptyState,
@@ -21,6 +29,8 @@ import {
   MAX_JUMPS,
   type ListName,
   type MessageWindow,
+  DELIVERY_MODES,
+  type DeliveryMode,
   type SessionState,
   type StoredAppearance,
 } from './types'
@@ -28,6 +38,30 @@ import {
 /** Where the account's theme and accent are kept, as libsession preferences. */
 const THEME_PREF = 'appearance.theme'
 const ACCENT_PREF = 'appearance.accent'
+const NOTIFICATION_MODE_PREF = 'notifications.mode'
+
+/** The device's notification switches, stored as `on` or `off`; see `SessionState`. */
+const NOTIFICATION_SWITCH_PREFS = {
+  soundWhenOpen: 'notifications.soundWhenOpen',
+  notificationsShown: 'notifications.shown',
+  audioNotifications: 'notifications.audio',
+} as const
+
+export type NotificationSwitch = keyof typeof NOTIFICATION_SWITCH_PREFS
+
+function parseSwitch(stored: string | null | undefined): boolean | null {
+  return stored === 'on' ? true : stored === 'off' ? false : null
+}
+
+/**
+ * The stored delivery mode, or null for none. `fast` and `slow` are what builds before there were
+ * four modes stored, and mean `instant` and `periodic`.
+ */
+function parseDeliveryMode(stored: string | null | undefined): DeliveryMode | null {
+  if (stored === 'fast') return 'instant'
+  if (stored === 'slow') return 'periodic'
+  return DELIVERY_MODES.find((mode) => mode === stored) ?? null
+}
 /** Where the flags switched in Developer Settings are kept: a JSON object of name to value. */
 const FLAG_TOGGLES_PREF = 'developer.flagToggles'
 
@@ -76,6 +110,14 @@ export interface SessionActions {
    */
   start: () => Promise<void>
   /**
+   * Reads the lists and the newest page of every loaded window again, after the Client was closed
+   * for the background and opened again: what another process stored meanwhile (the iOS
+   * notification extension) and the sends the reopen marked interrupted were never announced.
+   * Merged into each window rather than replacing it, so a reader keeps their place. Starts the
+   * store instead if it never got as far as hydrating.
+   */
+  reread: () => Promise<void>
+  /**
    * Deletes everything on this device and starts again from nothing.
    *
    * The way out of a database that cannot be opened. Destructive and unrecoverable without a
@@ -105,6 +147,14 @@ export interface SessionActions {
    * the Appearance screen, once built, will too.
    */
   setAppearance: (appearance: StoredAppearance) => Promise<void>
+  /** Stores how new messages reach this device. See `deliveryMode`. */
+  setDeliveryMode: (mode: DeliveryMode) => Promise<void>
+  /** Stores what notifications show, in libsession's local settings. */
+  setNotificationContent: (content: NotificationContent) => Promise<void>
+  /** Stores the sound iOS notifications play, in libsession's local settings. */
+  setNotificationSound: (sound: NotificationSound) => Promise<void>
+  /** Stores one of the device's notification switches. */
+  setNotificationSwitch: (name: NotificationSwitch, value: boolean) => Promise<void>
   /**
    * The recovery password, handed straight to the caller and never kept in the store: a string in
    * JavaScript cannot be wiped, so the fewer places hold it the better, and none of them a log.
@@ -134,7 +184,11 @@ export interface SessionActions {
    * Reads the newest page into a window that has none. A read that fails is logged and marks the
    * window `firstPageFailed` rather than rejecting.
    */
-  loadHistory: (id: ConversationId) => Promise<void>
+  /**
+   * `openAt`: a message to open on, as a tapped notification names it. The first window is read
+   * around it and lands on it; the newest page instead where it is not there to land on.
+   */
+  loadHistory: (id: ConversationId, openAt?: number) => Promise<void>
   /**
    * The page before the window's oldest message, joined to it; nothing while one is out. A read
    * that fails is logged and marks the window `olderPageFailed` rather than rejecting.
@@ -337,6 +391,12 @@ export interface SessionStoreOptions {
    * it should be is a per-platform question a phone and a desktop answer differently.
    */
   attachmentCacheLimitBytes?: number
+  /**
+   * The app's timers, which this package has none of: what bounds the wait for the push server
+   * before a clear (`CLEAR_UNSUBSCRIBE_WAIT_MS`). Left out, a clear waits for its answer.
+   */
+  timers?:
+    { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(id: unknown): void } | undefined
 }
 
 const PAGE = 30
@@ -351,7 +411,28 @@ const FIRST_PAGE = 15
  * once. Every row of it is drawn again, which on a phone is about 120 ms more than one page.
  */
 const JUMP_WINDOW = 2 * PAGE
+/**
+ * How long a clear waits for the push subscription to be removed before it goes on without it. The
+ * clear must not depend on the network: one left behind is pushed to until the push server lets
+ * it lapse, after 14 days, and a push for an account no longer here shows nothing.
+ */
+const CLEAR_UNSUBSCRIBE_WAIT_MS = 5_000
 const LIST_NAMES: readonly ListName[] = ['conversations', 'requests']
+
+/**
+ * Whether the newest page, read again, would leave messages between it and a window that ends
+ * where the conversation did: the window says nothing lies past its newest, so paging never reads
+ * them, and merging the page in leaves a hole. Only a window at the conversation's end is at risk;
+ * one held further back takes no message past its newest. An empty window is at risk too: it says
+ * there is no history at all, so merging takes the page in and never reads what came before it.
+ */
+function leavesGap(window: MessageWindow | undefined, page: MessagePage): boolean {
+  if (window?.ready !== true || window.hasNewer || !page.hasOlder) return false
+  const newest = window.messages.at(-1)
+  const oldest = page.messages[0]
+  if (newest === undefined) return true
+  return oldest !== undefined && compareMessages(oldest, newest) > 0
+}
 
 export function createSessionStore(
   client: SessionClient,
@@ -526,6 +607,22 @@ export function createSessionStore(
   }
 
   /**
+   * The window read around `messageId`, or null where it is not there to land on: deleted, purged,
+   * or never received.
+   */
+  async function windowAround(id: ConversationId, messageId: number): Promise<MessagePage | null> {
+    let page: MessagePage
+    try {
+      page = await client.getMessages(id, { limit: JUMP_WINDOW, around: messageId })
+    } catch (error) {
+      if (error instanceof SessionClientError && error.code === MESSAGE_NOT_FOUND) return null
+      throw error
+    }
+    const held = page.messages.find((m) => m.id === messageId)
+    return held === undefined || held.deleted !== undefined ? null : page
+  }
+
+  /**
    * Makes every read still out for `id` land nowhere, ahead of one that may replace the window.
    * `resume` asks again for the pages that were on their way, for when that read leaves the window
    * as it was: their ends would otherwise wait for a scroll, with no Retry row to press.
@@ -633,21 +730,96 @@ export function createSessionStore(
     return write
   }
 
+  /** Removes this device's push subscription, waiting at most `CLEAR_UNSUBSCRIBE_WAIT_MS`. */
+  async function unsubscribeBeforeClear(): Promise<void> {
+    const timers = options.timers
+    let timer: unknown
+    const outcome = await Promise.race([
+      client.clearPushToken().then(
+        () => 'removed' as const,
+        (error: unknown) => `failed: ${String(error)}`,
+      ),
+      ...(timers === undefined
+        ? []
+        : [
+            new Promise<'timed out'>((resolve) => {
+              timer = timers.setTimeout(() => resolve('timed out'), CLEAR_UNSUBSCRIBE_WAIT_MS)
+            }),
+          ]),
+    ])
+    timers?.clearTimeout(timer)
+    log(
+      outcome === 'removed' ? 'info' : 'warn',
+      'session',
+      `push subscription before clearing the device: ${outcome}`,
+    )
+  }
+
+  /** The start under way, so that a read after a reopen joins it rather than running another. */
+  let starting: Promise<void> | null = null
+
+  async function startOnce(): Promise<void> {
+    store.setState({ startupError: null, startupFailureKind: null })
+    try {
+      await actions.hydrate()
+    } catch (error) {
+      // Left for the background before the start finished (iOS): not a failure, and `reread`
+      // starts again once the Client is back.
+      if (error instanceof SessionClientError && error.code === CLIENT_CLOSED) {
+        log('info', 'session', 'start put off: the client closed for the background')
+        return
+      }
+      // **The one place a failed start is allowed to end up.** Everything that can go wrong
+      // between the app opening and libsession answering throws, and every one of those throws
+      // arrives here -- which is what makes "it did not start" a state the screens can render
+      // rather than a promise nobody was holding. Left uncaught it was an unhandled rejection
+      // and a launch screen that never went away, identical from the outside to a slow start.
+      const { message, kind } = startupFailure(error)
+      log('error', 'session', `could not start (${kind}): ${message}`)
+      store.setState({ startupError: message, startupFailureKind: kind })
+    }
+  }
+
   const actions: SessionActions = {
     async start(): Promise<void> {
-      store.setState({ startupError: null, startupFailureKind: null })
+      const run = startOnce()
+      starting = run
       try {
-        await actions.hydrate()
-      } catch (error) {
-        // **The one place a failed start is allowed to end up.** Everything that can go wrong
-        // between the app opening and libsession answering throws, and every one of those throws
-        // arrives here -- which is what makes "it did not start" a state the screens can render
-        // rather than a promise nobody was holding. Left uncaught it was an unhandled rejection
-        // and a launch screen that never went away, identical from the outside to a slow start.
-        const { message, kind } = startupFailure(error)
-        log('error', 'session', `could not start (${kind}): ${message}`)
-        store.setState({ startupError: message, startupFailureKind: kind })
+        await run
+      } finally {
+        if (starting === run) starting = null
       }
+    },
+
+    async reread(): Promise<void> {
+      if (!store.getState().hydrated) {
+        // A return during launch can come while the first start is still reading.
+        await (starting ?? actions.start())
+        return
+      }
+      const loaded = Object.entries(store.getState().histories)
+        .filter(([, window]) => window.ready)
+        .map(([id]) => id)
+      const reads = await Promise.allSettled([
+        readList('conversations'),
+        readList('requests'),
+        ...loaded.map((id) =>
+          whileReading(id, async () => {
+            const page = await client.getMessages(id, { limit: FIRST_PAGE })
+            // More arrived than a page holds: the page is the conversation's end now. A page still
+            // out was read from the old window's ends and no longer joins; a jump or a first page
+            // still out lands after this, as it would after any other read.
+            if (leavesGap(store.getState().histories[id], page)) replaceWindow(id, page)
+            else
+              store.setState((state) =>
+                applyEvent(state, { type: 'messages-updated', messages: page.messages }),
+              )
+          }),
+        ),
+      ])
+      for (const read of reads)
+        if (read.status === 'rejected')
+          log('warn', 'session', `could not read again after a reopen: ${String(read.reason)}`)
     },
 
     async clearDeviceData(): Promise<void> {
@@ -656,6 +828,8 @@ export function createSessionStore(
       // which is where somebody restores from their recovery phrase -- so this is both of the
       // legacy client's options, clear and clear-then-restore, which differ there only in what
       // they do next.
+      // Its own step, best effort, before the account that signs it is gone.
+      if (store.getState().account?.haveAccount === true) await unsubscribeBeforeClear()
       try {
         await client.discardAccount()
       } catch (error) {
@@ -732,11 +906,28 @@ export function createSessionStore(
         return
       }
 
-      const [theme, accent, hidden, toggles] = await Promise.all([
+      const [
+        theme,
+        accent,
+        hidden,
+        toggles,
+        mode,
+        content,
+        notificationSound,
+        sound,
+        shown,
+        audio,
+      ] = await Promise.all([
         client.getPref(THEME_PREF),
         client.getPref(ACCENT_PREF),
         client.getRecoveryPasswordHidden(),
         client.getPref(FLAG_TOGGLES_PREF),
+        client.getPref(NOTIFICATION_MODE_PREF),
+        client.getNotificationContent(),
+        client.getNotificationSound(),
+        client.getPref(NOTIFICATION_SWITCH_PREFS.soundWhenOpen),
+        client.getPref(NOTIFICATION_SWITCH_PREFS.notificationsShown),
+        client.getPref(NOTIFICATION_SWITCH_PREFS.audioNotifications),
         readList('conversations'),
         readList('requests'),
         askNetworkStatus(),
@@ -750,6 +941,12 @@ export function createSessionStore(
         appearance,
         recoveryPasswordHidden: hidden,
         flagToggles: parseFlagToggles(toggles),
+        deliveryMode: parseDeliveryMode(mode),
+        notificationContent: content,
+        notificationSound,
+        soundWhenOpen: parseSwitch(sound),
+        notificationsShown: parseSwitch(shown),
+        audioNotifications: parseSwitch(audio),
         hydrated: true,
       })
     },
@@ -772,6 +969,30 @@ export function createSessionStore(
       store.setState({ appearance })
     },
 
+    async setNotificationContent(content): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setNotificationContent(content)
+      store.setState({ notificationContent: content })
+    },
+
+    async setNotificationSound(sound): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setNotificationSound(sound)
+      store.setState({ notificationSound: sound })
+    },
+
+    async setNotificationSwitch(name, value): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setPref(NOTIFICATION_SWITCH_PREFS[name], value ? 'on' : 'off')
+      store.setState({ [name]: value })
+    },
+
+    async setDeliveryMode(mode): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setPref(NOTIFICATION_MODE_PREF, mode)
+      store.setState({ deliveryMode: mode })
+    },
+
     async getRecoveryPassword(): Promise<RecoveryPassword> {
       const [words, seedHex] = await Promise.all([client.getSeedMnemonic(), client.getSeedHex()])
       // Hidden on this device: there is nothing to show, which the page reports as a failed load.
@@ -789,7 +1010,7 @@ export function createSessionStore(
       store.setState({ recoveryPasswordHidden: true })
     },
 
-    async loadHistory(id): Promise<void> {
+    async loadHistory(id, openAt): Promise<void> {
       const existing = store.getState().histories[id]
       if (existing?.fetching) return
       patchWindow(id, { fetching: true, firstPageFailed: false })
@@ -797,6 +1018,12 @@ export function createSessionStore(
       await whileReading(id, async () => {
         let page: MessagePage
         try {
+          const around = openAt === undefined ? null : await windowAround(id, openAt)
+          if (around !== null && openAt !== undefined) {
+            if (generationOf(id) !== generation) return
+            replaceWindow(id, around, { messageId: openAt, from: undefined })
+            return
+          }
           page = await client.getMessages(id, { limit: FIRST_PAGE })
         } catch (error) {
           log('warn', 'session', `could not read a conversation's first page: ${String(error)}`)
@@ -831,10 +1058,15 @@ export function createSessionStore(
           return
         }
         if (generationOf(id) !== generation) return
+        // Read from the window's oldest: joins only a window that still starts there. Whatever
+        // replaced the window meanwhile (a read after a reopen, a replaced history) cleared the
+        // flag, which a page asked for since may have set again.
+        const held = store.getState().histories[id]?.messages ?? []
+        if (held[0]?.id !== oldest.id) return
         patchWindow(id, {
           fetchingOlder: false,
           hasOlder: page.hasOlder,
-          messages: mergePages(page.messages, store.getState().histories[id]?.messages ?? []),
+          messages: mergePages(page.messages, held),
         })
       })
     },
@@ -860,10 +1092,13 @@ export function createSessionStore(
           return
         }
         if (generationOf(id) !== generation) return
+        // Read from the window's newest: joins only a window that still ends there.
+        const held = store.getState().histories[id]?.messages ?? []
+        if (held.at(-1)?.id !== newest.id) return
         patchWindow(id, {
           fetchingNewer: false,
           hasNewer: page.hasNewer,
-          messages: mergePages(store.getState().histories[id]?.messages ?? [], page.messages),
+          messages: mergePages(held, page.messages),
         })
       })
     },

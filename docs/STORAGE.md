@@ -31,6 +31,21 @@ delegate registers its subscribers, before JavaScript runs. A build without the 
 entitlement falls back to Application Support with the same attributes, and says so in the startup
 block.
 
+**The database is closed whenever the app leaves the screen.** iOS kills an app that is suspended
+while it holds a lock on a file in a shared container (exception code 0xdead10cc), and any write
+in flight at that moment is enough. So as the app goes to the background it destroys the Client
+under a background task: once nothing is outbound, or after 10 s, shorter when less of the
+background time is left. Destroying it waits for whatever SQL is running and never interrupts it:
+that takes tens of milliseconds, a destroy over 2 s is logged as an error, and one that outlasts the
+background time is a libsession bug, which iOS's crash report shows. It builds the Client again when
+the app comes back. A send the close did not wait out shows as interrupted. Android keeps the database
+open: it has no such rule. `apps/mobile/src/backgroundClose.ts` has the details.
+
+When Android kills the process, it is never clean, but nothing is lost silently. SQLite's WAL drops
+any transaction not committed when the database is next opened. libsession's startup recovery marks
+a send left pending or sending as interrupted, and an attachment upload as failed, so each shows as
+one to retry. The receive cursor only moves past messages that were stored, so none is skipped.
+
 A new file inherits its directory's class. A **moved or copied** file does not: since iOS 26 it
 keeps the class of the directory it was first written in, and the temporary directory, where such
 files usually start, defaults to `complete`, which a locked phone cannot open. Legacy hit this with

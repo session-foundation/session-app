@@ -1,4 +1,11 @@
-import { followFlagToggles } from '@session/app'
+import {
+  deliveryOffers,
+  followFlagToggles,
+  followNotificationPermission,
+  followNotifications,
+  followPushRegistration,
+  requirePorts,
+} from '@session/app'
 import {
   netidForTransport,
   parseDevnetConfig,
@@ -14,10 +21,19 @@ import {
   type BridgeTransport,
   type FetchLike,
 } from '@session/client'
+import { tr } from '@session/localization'
 import { createSessionStore } from '@session/state'
-import { PixelRatio, Platform } from 'react-native'
+import { AppState, PixelRatio, Platform } from 'react-native'
 
+import {
+  followNotificationActions,
+  followNotificationPrefs,
+  holdTapsUntilOpen,
+} from './notificationSettings'
+import { onScreen } from './pushPresence'
+import { followNotificationWords } from './notificationWords'
 import { mobileClient } from './client'
+import { followAppLifecycle } from './clientLifecycle'
 import { libsessionLog, storeLog, watchStore } from './logs'
 import { replaceDatabaseKey, resolveDatabaseKey } from './storage/databaseKey'
 import { anyDatabaseExists, discardDatabases, protectDatabase, sessionPaths } from './storage/roots'
@@ -104,6 +120,7 @@ async function openTransport(): Promise<BridgeTransport> {
     // devnet, which is the only thing a devnet can use.
     ...(router === undefined ? {} : { router }),
     deviceType: Platform.OS === 'ios' ? 'ios' : 'android',
+    notificationYou: tr('you'),
     // A default: a stored edge (setThumbnailEdge) wins over this at every open. Sized for the wide
     // layout, which a tablet or a phone turned sideways can switch to while running, because
     // thumbnails are made once. Neither layout draws a tile past 340 px, so a 3x phone stays
@@ -160,12 +177,58 @@ async function openTransportOrRefusal(): Promise<BridgeTransport> {
 }
 
 export const storePromise = openTransportOrRefusal().then((transport) => {
-  const store = createSessionStore(mobileClient(transport), {
+  const client = mobileClient(transport)
+  const store = createSessionStore(client, {
     attachmentCacheLimitBytes: ATTACHMENT_CACHE_LIMIT_BYTES,
     log: storeLog,
     libsessionLog,
+    timers: { setTimeout, clearTimeout },
   })
   watchStore(store)
   followFlagToggles(store)
+  const { whileOpen, onceInFront } = followAppLifecycle(client, () => {
+    void store.actions.reread()
+  })
+  followNotificationPermission({
+    store,
+    requestPermission: () => requirePorts().notifications.requestPermission(),
+    log: (level, message) => {
+      storeLog(level, 'notifications', message)
+    },
+  })
+  followPushRegistration({
+    store,
+    client,
+    // Mainnet's swarms only: the push server watches the one network its oxend is on, so a
+    // subscription from another is accepted and never pushed to.
+    source:
+      parseNetworkName(process.env['EXPO_PUBLIC_SESSION_NETID']) === 'mainnet'
+        ? requirePorts().notifications.pushTokens
+        : null,
+    offers: deliveryOffers(requirePorts().notifications),
+    marker: requirePorts().notifications.pushInstallMarker,
+    onActive: (listener) => {
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') listener()
+      })
+      return () => {
+        subscription.remove()
+      }
+    },
+    log: (level, message) => {
+      storeLog(level, 'push', message)
+    },
+  })
+  followNotifications({
+    store,
+    client,
+    notifications: requirePorts().notifications,
+    // libsession is told nothing of what is on screen for these, so it is left out here.
+    shouldPost: (notification) => !onScreen(notification.conversationId),
+  })
+  followNotificationWords(client)
+  followNotificationPrefs(store)
+  followNotificationActions(whileOpen)
+  holdTapsUntilOpen(onceInFront)
   return store
 })

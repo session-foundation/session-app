@@ -18,6 +18,7 @@ import {
   type AttachmentAvailability,
   type AttachmentTransfer,
   type Conversation,
+  type IncomingNotification,
   type ListPlacement,
   type MediaSource,
   type Message,
@@ -149,6 +150,20 @@ function collect(client: SessionClient): { events: SessionEvent[]; stop: () => v
   const events: SessionEvent[] = []
   const stop = client.onEvent((event) => events.push(event))
   return { events, stop }
+}
+
+/** Waits, a bounded while, for `ready`: an event decided off the bridge's thread arrives later. */
+async function eventually(ready: () => boolean): Promise<void> {
+  for (let round = 0; round < 100 && !ready(); round += 1)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+}
+
+function notificationsOf(events: SessionEvent[]): IncomingNotification[] {
+  return events.flatMap((e) => (e.type === 'notification' ? [e.notification] : []))
+}
+
+function staleOf(events: SessionEvent[]): string[] {
+  return events.flatMap((e) => (e.type === 'notifications-stale' ? e.ids : []))
 }
 
 /**
@@ -955,6 +970,229 @@ export function runSessionClientContract(
       // libsession's send queue does not survive the process; a UI that has never seen
       // this state spins for ever after a crash.
       expect(['interrupted', 'sent', 'failed']).toContain(inFlight?.sendState)
+    })
+
+    it('refuses a push token that is empty, before asking the push server', async () => {
+      const { alice } = await harness.friends()
+      const error = await failure(() => alice.setPushToken('firebase', ''))
+      expect(error instanceof SessionClientError).toBe(true)
+      const forced = await failure(() => alice.setPushToken('firebase', '', true))
+      expect(forced instanceof SessionClientError).toBe(true)
+    })
+
+    it('clears a push subscription that was never made without asking anything', async () => {
+      // Answered at once, network or not: switching away from Instant must never hang on a server
+      // it has nothing to tell.
+      const { alice } = await harness.friends()
+      await alice.clearPushToken()
+      await alice.clearPushToken()
+    })
+
+    it('shows the name and the message until another choice of notification content', async () => {
+      const { alice } = await harness.friends()
+      expect(await alice.getNotificationContent()).toBe('nameAndContent')
+      await alice.setNotificationContent('none')
+      expect(await alice.getNotificationContent()).toBe('none')
+      await alice.setNotificationContent('nameOnly')
+      expect(await alice.getNotificationContent()).toBe('nameOnly')
+    })
+
+    it('stops and restarts receiving, and refuses to while closed for the background', async () => {
+      const { alice } = await harness.friends()
+      await alice.setReceiving(false)
+      await alice.setReceiving(true)
+
+      await alice.closeClient(10_000)
+      expect(await failure(() => alice.setReceiving(true))).toBeDefined()
+      await alice.reopenClient()
+      await alice.setReceiving(true)
+    })
+
+    it('notifies a message that arrives, naming the message for a tap to land on', async () => {
+      const { client, conversationId, receive } = await harness.receivesMessages()
+      const seen = collect(client)
+      await receive({ body: 'land here', timestamp: Date.now() })
+      await eventually(() => notificationsOf(seen.events).length > 0)
+      const arrived = messagesOf(seen.events, 'messages-added').find((m) => m.body === 'land here')
+      const [shown] = notificationsOf(seen.events)
+      expect(arrived).toBeDefined()
+      expect(shown?.conversationId).toBe(conversationId)
+      expect(shown?.thread).toBe(conversationId)
+      expect(shown?.messageId).toBe(arrived?.id)
+      seen.stop()
+    })
+
+    it('notifies a message that arrives, once, and takes it down when it is read', async () => {
+      const { client, conversationId, receive } = await harness.receivesMessages()
+      const seen = collect(client)
+      await receive({ body: 'are you there?', timestamp: Date.now() })
+      await eventually(() => notificationsOf(seen.events).length > 0)
+
+      const [shown, ...more] = notificationsOf(seen.events)
+      expect(more).toEqual([])
+      expect(shown?.kind).toBe('message')
+      expect(shown?.conversationId).toBe(conversationId)
+      expect(shown?.body).toBe('are you there?')
+      expect(shown?.sender).toBeDefined()
+      const badges = () => seen.events.flatMap((e) => (e.type === 'badge' ? [e.count] : []))
+      await eventually(() => badges().at(-1) === 1)
+      expect(badges().at(-1)).toBe(1)
+
+      await client.markRead(conversationId)
+      await eventually(() => staleOf(seen.events).length > 0 && badges().at(-1) === 0)
+      expect(staleOf(seen.events)).toEqual([shown?.id])
+      expect(badges().at(-1)).toBe(0)
+      seen.stop()
+    })
+
+    it('forgets the notification settings and the badge with a discarded account', async () => {
+      const { client, receive } = await harness.receivesMessages()
+      await client.setNotificationContent('none')
+      await client.setNotificationSound('bamboo')
+      const seen = collect(client)
+      const badges = () => seen.events.flatMap((e) => (e.type === 'badge' ? [e.count] : []))
+      await receive({ body: 'left unread', timestamp: Date.now() })
+      await eventually(() => badges().at(-1) === 1)
+
+      await client.discardAccount()
+      // Reported at once, so the app's icon clears before another account exists.
+      await eventually(() => badges().at(-1) === 0)
+      expect(badges().at(-1)).toBe(0)
+      seen.stop()
+
+      // The settings are the account's, so there is none to read until another is made: by the
+      // discard itself where the client does not defer its account.
+      if (!(await client.getAccountInfo()).haveAccount) await client.createAccount()
+      expect(await client.getNotificationContent()).toBe('nameAndContent')
+      expect(await client.getNotificationSound()).toBe('note')
+    })
+
+    it('names no one and says nothing when the content setting hides both', async () => {
+      const { client, receive } = await harness.receivesMessages()
+      await client.setNotificationContent('none')
+      const seen = collect(client)
+      await receive({ body: 'secret', timestamp: Date.now() })
+      await eventually(() => notificationsOf(seen.events).length > 0)
+      const [shown] = notificationsOf(seen.events)
+      expect(shown?.kind).toBe('message')
+      expect(shown?.sender).toBeUndefined()
+      expect(shown?.body).toBeUndefined()
+      seen.stop()
+    })
+
+    it('does not announce history from before the device had the account', async () => {
+      const { client, receive } = await harness.receivesMessages()
+      const seen = collect(client)
+      await receive({ body: 'from last week', timestamp: Date.now() - 7 * 24 * 3600 * 1000 })
+      await receive({ body: 'now', timestamp: Date.now() })
+      // Stamped a minute ago, as a slow send is, and arriving after the one above: still announced.
+      await receive({ body: 'sent a minute ago', timestamp: Date.now() - 60_000 })
+      await eventually(() => notificationsOf(seen.events).length > 1)
+      expect(notificationsOf(seen.events).map((n) => n.body)).toEqual(['now', 'sent a minute ago'])
+      seen.stop()
+    })
+
+    it('plays Note until another notification sound is chosen, and keeps no sound as a choice', async () => {
+      const { alice } = await harness.friends()
+      expect(await alice.getNotificationSound()).toBe('note')
+      await alice.setNotificationSound('bamboo')
+      expect(await alice.getNotificationSound()).toBe('bamboo')
+      // Stored as a number of its own, not as the unset default.
+      await alice.setNotificationSound('none')
+      expect(await alice.getNotificationSound()).toBe('none')
+    })
+
+    it('closes for the background, refusing requests until it is reopened', async () => {
+      const { alice, bobId } = await harness.friends()
+      const before = await alice.getAccountInfo()
+
+      // Nothing outbound, so nothing to wait for.
+      const closed = await alice.closeClient(10_000)
+      expect(closed.closed).toBe(true)
+      expect(closed.outboundBusy).toBe(false)
+
+      // Refused rather than left waiting: the app may still be asking things as it goes.
+      expect((await failure(() => alice.getAccountInfo())) instanceof SessionClientError).toBe(true)
+      expect((await failure(() => alice.closeClient(10_000))) instanceof SessionClientError).toBe(
+        true,
+      )
+
+      await alice.reopenClient()
+      expect((await alice.getAccountInfo()).sessionId).toBe(before.sessionId)
+      expect((await alice.getConversations()).some((c) => c.id === bobId)).toBe(true)
+      // Nothing to undo a second time.
+      await alice.reopenClient()
+      expect((await alice.getAccountInfo()).sessionId).toBe(before.sessionId)
+    })
+
+    it('makes an account after closing for the background during onboarding', async () => {
+      // Onboarding is where the app spends its first background trip: somebody looks away while
+      // choosing a name, and the account has to be made on the Client built on return.
+      const { client } = await harness.newcomer()
+      expect((await client.closeClient(10_000)).closed).toBe(true)
+      await client.reopenClient()
+
+      await client.createAccount()
+      await client.setDisplayName('Back again')
+      await client.keepAccount()
+      const info = await client.getAccountInfo()
+      expect(info.haveAccount).toBe(true)
+      expect(info.displayName).toBe('Back again')
+    })
+
+    it('keeps the client when it is reopened while the close waits for a send', async () => {
+      const { alice, bobId } = await harness.friends()
+      await alice.sendMessage(bobId, { body: 'still going' })
+
+      const closing = alice.closeClient(10_000)
+      // Working while it waits, but nothing may replace the Client the close is waiting on.
+      expect((await alice.getConversations()).some((c) => c.id === bobId)).toBe(true)
+      expect((await failure(() => alice.discardAccount())) instanceof SessionClientError).toBe(true)
+
+      await alice.reopenClient()
+      const closed = await closing
+      expect(closed.closed).toBe(false)
+      expect(closed.waitedMs < 10_000).toBe(true)
+      expect((await alice.getMessages(bobId)).messages.some((m) => m.body === 'still going')).toBe(
+        true,
+      )
+    })
+
+    it('keeps notifying once a close that waited for a send is called off', async () => {
+      const { client, conversationId, receive } = await harness.receivesMessages()
+      await client.sendMessage(conversationId, { body: 'still going' })
+      const closing = client.closeClient(10_000)
+      await client.reopenClient()
+      expect((await closing).closed).toBe(false)
+
+      const seen = collect(client)
+      await receive({ body: 'after the close', timestamp: Date.now() })
+      await eventually(() => notificationsOf(seen.events).length > 0)
+      expect(notificationsOf(seen.events).map((n) => n.body)).toEqual(['after the close'])
+      seen.stop()
+    })
+
+    it('leaves a send the close did not wait out interrupted once reopened', async () => {
+      const { alice, bobId } = await harness.friends()
+      await alice.sendMessage(bobId, { body: 'cut off' })
+
+      const closed = await alice.closeClient(0)
+      expect(closed.closed).toBe(true)
+      await alice.reopenClient()
+
+      const { messages } = await alice.getMessages(bobId)
+      const cutOff = messages.find((m) => m.body === 'cut off')
+      // As after a restart: the send queue went with the Client, and a send left spinning would
+      // spin for ever.
+      expect(['interrupted', 'sent', 'failed']).toContain(cutOff?.sendState)
+    })
+
+    it('refuses a negative wait', async () => {
+      const { alice } = await harness.friends()
+      const error = await failure(() => alice.closeClient(-1))
+      expect(error instanceof SessionClientError).toBe(true)
+      // Refused before it began, so the client is open as before.
+      await alice.getAccountInfo()
     })
 
     it('retries a send a restart stopped, uploading again and settling by update', async () => {

@@ -10,6 +10,8 @@ import type {
   Frame,
   NetworkPaths,
   NetworkStatus,
+  NotificationContent,
+  NotificationSound,
   Request,
   Response,
   Result,
@@ -22,6 +24,7 @@ import { BridgeClosedError, SessionClientError } from './errors'
 import { BRIDGE_UNAVAILABLE } from './refusingTransport'
 import type {
   BridgeTransport,
+  ClientClosed,
   MessagePage,
   OutgoingMessage,
   SessionClient,
@@ -239,6 +242,41 @@ export function createSessionClient(transport: BridgeTransport): SessionClient {
 
     async setPollInterval(intervalMs): Promise<void> {
       await call({ type: 'setPollInterval', intervalMs })
+    },
+    async closeClient(waitMs): Promise<ClientClosed> {
+      const { type: _type, ...closed } = resultOf(
+        await call({ type: 'closeClient', waitMs }),
+        'clientClosed',
+      )
+      return closed
+    },
+    async reopenClient(): Promise<void> {
+      await call({ type: 'reopenClient' })
+    },
+    async setReceiving(on): Promise<void> {
+      await call({ type: 'setReceiving', on })
+    },
+    async setPushToken(service, token, force): Promise<boolean> {
+      const command = { type: 'setPushToken' as const, service, token }
+      return resultOf(await call(force === true ? { ...command, force } : command), 'bool').value
+    },
+    async clearPushToken(): Promise<void> {
+      await call({ type: 'clearPushToken' })
+    },
+    async getNotificationContent(): Promise<NotificationContent> {
+      return resultOf(await call({ type: 'getNotificationContent' }), 'notificationContent').content
+    },
+    async setNotificationContent(content): Promise<void> {
+      await call({ type: 'setNotificationContent', content })
+    },
+    async getNotificationSound(): Promise<NotificationSound> {
+      return resultOf(await call({ type: 'getNotificationSound' }), 'notificationSound').sound
+    },
+    async setNotificationSound(sound): Promise<void> {
+      await call({ type: 'setNotificationSound', sound })
+    },
+    async setNotificationYou(you): Promise<void> {
+      await call({ type: 'setNotificationYou', you })
     },
     async setBlocked(id, blocked): Promise<void> {
       await call({ type: 'setBlocked', conversationId: id, blocked })

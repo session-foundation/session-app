@@ -1,6 +1,6 @@
 import { isHex64, isIpv4, isPort } from '@session/basic-types'
 
-import { BridgeClosedError, SessionClientError } from '../errors'
+import { BridgeClosedError, CLIENT_CLOSED, SessionClientError } from '../errors'
 import {
   MESSAGE_NOT_FOUND,
   type AccountInfo,
@@ -15,11 +15,15 @@ import {
   type MessageCursor,
   type NetworkPaths,
   type NetworkStatus,
+  type NotificationContent,
+  type NotificationSound,
+  type PushService,
   type SendPlan,
   type SessionEvent,
 } from '@session/bridge-types'
 
 import type {
+  ClientClosed,
   MessagePage,
   MessagePageOptions,
   NetworkAttachment,
@@ -84,8 +88,20 @@ const FAKE_PROFILE_DELAY_MS = 2500
  * them. Delivery and send-state transitions only happen when the world's clock is advanced,
  * so a test decides when time passes.
  */
+/** How old a push subscription may get before `setPushToken` renews it, as libsession's. */
+const PUSH_RENEW_AFTER_MS = 24 * 60 * 60 * 1000
+
+/** Every request's refusal but a reopen's, once the client is closed for the background. */
+const CLOSED_IN_BACKGROUND = 'the client is closed while the app is in the background'
+
 export class FakeSessionClient implements SessionClient {
   private closed = false
+  /** Where `closeClient` is, as the real bridge tracks it: see `closeClient` in the protocol. */
+  private background: 'open' | 'waiting' | 'closed' = 'open'
+  /** Settles a close that is waiting, as a reopen does; set only while one waits. */
+  private cancelClose: (() => void) | null = null
+  /** The close the scheduled checks belong to, so a stale check cannot settle a later close. */
+  private closeToken: object | null = null
   private readonly unsubscribes: Array<() => void> = []
 
   constructor(
@@ -101,6 +117,116 @@ export class FakeSessionClient implements SessionClient {
 
   private assertOpen(): void {
     if (this.closed) throw new BridgeClosedError()
+    if (this.background === 'closed')
+      throw new SessionClientError(CLOSED_IN_BACKGROUND, CLIENT_CLOSED)
+  }
+
+  async closeClient(waitMs: number): Promise<ClientClosed> {
+    this.assertOpen()
+    if (!(waitMs >= 0)) throw new SessionClientError('closeClient: waitMs must not be negative')
+    if (this.background !== 'open')
+      throw new SessionClientError('closeClient: the client is already closing')
+    this.background = 'waiting'
+    // On the world's clock, which is what moves a send along: checked each tick until nothing is
+    // outbound, `waitMs` has passed or a reopen cancels it.
+    const startedAt = this.world.now()
+    const token = {}
+    this.closeToken = token
+    const cancelled = await new Promise<boolean>((resolve) => {
+      this.cancelClose = () => {
+        this.cancelClose = null
+        resolve(true)
+      }
+      const check = () => {
+        if (this.closeToken !== token || this.background !== 'waiting') return
+        if (!this.account.outboundBusy() || this.world.now() - startedAt >= waitMs) {
+          this.cancelClose = null
+          resolve(false)
+        } else this.world.schedule(1, check)
+      }
+      check()
+    })
+    const waitedMs = this.world.now() - startedAt
+    const outboundBusy = this.account.outboundBusy()
+    if (cancelled) return { closed: false, waitedMs, closeMs: 0, outboundBusy }
+    this.background = 'closed'
+    return { closed: true, waitedMs, closeMs: 0, outboundBusy }
+  }
+
+  setPushToken(service: PushService, token: string, force?: boolean): Promise<boolean> {
+    this.assertOpen()
+    if (token === '')
+      return Promise.reject(new SessionClientError('setPushToken.token must not be empty'))
+    if (!this.account.haveAccount || !this.account.networkAttached)
+      return Promise.reject(new SessionClientError('no network or no account'))
+    // As libsession decides: sent when there is none, when it differs, or once it is a day old.
+    const now = this.world.now()
+    const recorded = this.account.pushSubscription
+    const unchanged =
+      force !== true &&
+      recorded !== null &&
+      recorded.service === service &&
+      recorded.token === token &&
+      now - recorded.atMs < PUSH_RENEW_AFTER_MS
+    if (unchanged) return Promise.resolve(false)
+    this.account.pushSubscription = { service, token, atMs: now }
+    return Promise.resolve(true)
+  }
+
+  /** The fake's world delivers messages rather than the fake fetching them: nothing to stop. */
+  setReceiving(): Promise<void> {
+    this.assertOpen()
+    return Promise.resolve()
+  }
+
+  clearPushToken(): Promise<void> {
+    this.assertOpen()
+    this.account.pushSubscription = null
+    return Promise.resolve()
+  }
+
+  getNotificationContent(): Promise<NotificationContent> {
+    this.assertOpen()
+    if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
+    return Promise.resolve(this.account.notificationContent)
+  }
+
+  setNotificationContent(content: NotificationContent): Promise<void> {
+    this.assertOpen()
+    if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
+    this.account.notificationContent = content
+    return Promise.resolve()
+  }
+
+  /** Kept and unused: the fake writes no mention into a body. */
+  setNotificationYou(_you: string): Promise<void> {
+    this.assertOpen()
+    return Promise.resolve()
+  }
+
+  getNotificationSound(): Promise<NotificationSound> {
+    this.assertOpen()
+    if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
+    return Promise.resolve(this.account.notificationSound)
+  }
+
+  setNotificationSound(sound: NotificationSound): Promise<void> {
+    this.assertOpen()
+    if (!this.account.haveAccount) return Promise.reject(new SessionClientError('no account'))
+    this.account.notificationSound = sound
+    return Promise.resolve()
+  }
+
+  reopenClient(): Promise<void> {
+    if (this.closed) throw new BridgeClosedError()
+    if (this.background === 'waiting') {
+      this.background = 'open'
+      this.cancelClose?.()
+    } else if (this.background === 'closed') {
+      this.background = 'open'
+      this.account.reopen()
+    }
+    return Promise.resolve()
   }
 
   getAccountInfo(): Promise<AccountInfo> {
@@ -153,6 +279,9 @@ export class FakeSessionClient implements SessionClient {
 
   discardAccount(): Promise<void> {
     this.assertOpen()
+    // Nothing may replace the Client while a close waits on it.
+    if (this.background !== 'open')
+      throw new SessionClientError(CLOSED_IN_BACKGROUND, CLIENT_CLOSED)
     // The real bridge deletes the database and opens a new one, so what survives is nothing the
     // account put there. Modelled as the account being emptied rather than the client being
     // replaced, because a caller keeps the same client across a discard either way.

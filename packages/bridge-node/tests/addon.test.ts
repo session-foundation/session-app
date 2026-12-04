@@ -241,6 +241,34 @@ describeAddon('the N-API addon', () => {
     transport.close()
   })
 
+  it('reads a forced push subscription, refusing a force that is not a boolean', async () => {
+    const transport = createNodeBridgeTransport({
+      dbPath: join(dir, 'force.db'),
+      cacheDir: join(dir, 'cache'),
+      rawKey: new Uint8Array(32).fill(5),
+      deferAccount: true,
+    })
+
+    const answered = new Promise<string | undefined>((resolve) => {
+      transport.setSink((frame) => {
+        if (frame.type === 'response' && frame.response.id === 9) resolve(frame.response.error)
+      })
+    })
+
+    transport.send({
+      id: 9,
+      command: {
+        type: 'setPushToken',
+        service: 'apns',
+        token: 'aa',
+        force: 1 as unknown as boolean,
+      },
+    })
+
+    await expect(answered).resolves.toMatch(/SetPushTokenCommand\.force: expected a boolean/)
+    transport.close()
+  })
+
   it('refuses a number that no whole number can hold, rather than casting it', async () => {
     const transport = createNodeBridgeTransport({
       dbPath: join(dir, 'huge.db'),
@@ -664,6 +692,28 @@ describeEcho('the generated converters', () => {
     { type: 'response', response: { id: 900_010, result: { type: 'pref', value: 'v' } } },
     { type: 'response', response: { id: 900_011, result: { type: 'pref' } } },
     { type: 'response', response: { id: 900_012, result: { type: 'bool', value: true } } },
+    {
+      type: 'response',
+      response: { id: 900_102, result: { type: 'notificationContent', content: 'none' } },
+    },
+    {
+      type: 'response',
+      response: { id: 900_103, result: { type: 'notificationSound', sound: 'bamboo' } },
+    },
+    {
+      type: 'response',
+      response: {
+        id: 900_101,
+        result: {
+          type: 'clientClosed',
+          closed: true,
+          // Not whole numbers, so a converter that rounds or truncates cannot pass.
+          waitedMs: 9_999.5,
+          closeMs: 2_161.25,
+          outboundBusy: true,
+        },
+      },
+    },
     { type: 'response', response: { id: 900_013, result: { type: 'empty' } } },
     { type: 'response', response: { id: 900_050, result: { type: 'seedHidden' } } },
     {
@@ -781,6 +831,39 @@ describeEcho('the generated converters', () => {
       event: { type: 'conversation-removed', conversationId, list },
     })),
     { type: 'event', event: { type: 'messages-added', messages: [fullMessage] } },
+    {
+      type: 'event',
+      event: {
+        type: 'notification',
+        notification: {
+          id: 'hash-1',
+          kind: 'message',
+          thread: '05' + 'ab'.repeat(32),
+          conversationId: '05' + 'ab'.repeat(32),
+          messageId: 42,
+          sender: 'Bob',
+          body: 'hi @You',
+          attachment: 'voice',
+          attachments: 2,
+          timestamp: 1_700_000_000_123,
+        },
+      },
+    },
+    {
+      type: 'event',
+      event: {
+        type: 'notification',
+        notification: {
+          id: 'hash-2',
+          kind: 'request',
+          thread: 'message-requests',
+          attachments: 0,
+          timestamp: 1,
+        },
+      },
+    },
+    { type: 'event', event: { type: 'notifications-stale', ids: ['hash-1', 'message-7'] } },
+    { type: 'event', event: { type: 'badge', count: 3 } },
     { type: 'event', event: { type: 'messages-updated', messages: [bareMessage] } },
     { type: 'event', event: { type: 'history-replaced', conversationId } },
     {

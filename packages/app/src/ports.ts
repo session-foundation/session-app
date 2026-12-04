@@ -1,6 +1,19 @@
 import type { NetworkName, QrMark, WithSpan } from '@session/basic-types'
-import type { AttachmentRef, PixelSize } from '@session/client'
-import type { BuildFacts, DiagnosticsSnapshot, ExportPart, LogFileInfo } from '@session/logging'
+import type {
+  AttachmentRef,
+  IncomingNotification,
+  NotificationSound,
+  PixelSize,
+  PushService,
+} from '@session/client'
+import type {
+  BuildFacts,
+  DiagnosticsSnapshot,
+  ExportPart,
+  ExtensionRuns,
+  LogFileInfo,
+} from '@session/logging'
+import type { DeliveryMode } from '@session/state'
 
 import type { BuildVariant } from './buildVariant'
 /**
@@ -146,23 +159,79 @@ export interface MediaProbePort {
   imageSize(path: string): Promise<PixelSize | null>
 }
 
+/** A push token, named by the push server's name for the service that issued it. */
+export interface PushToken {
+  service: PushService
+  token: string
+}
+
+/**
+ * This device's push token, from APNs, FCM or Huawei's push kit as the build has.
+ *
+ * Kept apart from registering it with the push server, which is libsession's (`setPushToken`), so
+ * every platform shares one rule for when that happens: see `followPushRegistration`.
+ */
+export interface PushTokenSource {
+  /**
+   * Asks for permission to notify where the OS needs it, then answers the token. Null when the
+   * service can't issue one: no Play Services, say, or registration refused.
+   */
+  token(): Promise<PushToken | null>
+  /** Calls back when the service issues a new token, which it can do at any launch. */
+  onChange(listener: () => void): () => void
+}
+
+/**
+ * Whether this install has subscribed for pushes, kept where an uninstall always removes it.
+ *
+ * libsession keeps the subscription it last sent in the database and sends nothing while it still
+ * matches. On iOS the database can be in the app group, which can outlive the app: a reinstall
+ * then finds a matching record for a subscription the push server may have dropped, and gets no
+ * pushes until the record is a day old. So the first subscription of an install is forced.
+ */
+export interface PushInstallMarker {
+  subscribed(): boolean
+  markSubscribed(): void
+}
+
+/** Android's notification channels, whose sound and vibration are set in Android's settings. */
+export type NotificationChannel = 'messages' | 'requests' | 'calls'
+
+/**
+ * Where a tapped notification leads: its conversation, open on its message where it names one, or
+ * the message requests.
+ */
+export type NotificationTap =
+  | { kind: 'conversation'; conversationId: string; messageId?: number | undefined }
+  | { kind: 'requests' }
+
+/** One delivery mode as the platform offers it. */
+export interface DeliveryModeOffer {
+  mode: DeliveryMode
+  /**
+   * Why the mode cannot be used, or null when it can: `build` when this build leaves it out (no
+   * push service in an F-Droid build), `device` when the device lacks what it needs (no Play
+   * services), `network` when the app is on a network the push server does not watch (anything
+   * but mainnet).
+   */
+  unavailable: 'build' | 'device' | 'network' | null
+}
+
 export interface NotificationsPort {
   /**
-   * Whether this build has a push service behind it.
+   * The delivery modes this platform offers, in the order they are listed, each with whether it can
+   * be used here. Empty where `notificationModesApply` is false.
    *
-   * Onboarding asks which of two notification modes to use, and marks the push one either
-   * `recommended` or `unavailable`. Which of those it is depends on how the build was assembled --
-   * a Play build has FCM, an F-Droid or web-download build does not, and desktop has neither --
-   * so it is answered at the app edge rather than guessed at from the platform.
-   *
-   * False everywhere today: there is no push service wired up on any of the three. It turns true
-   * per build as one arrives.
+   * A mode that cannot be used stays in the list, marked, rather than being dropped: Instant is the
+   * recommended choice wherever it exists, and leaving it out makes the others look like the only
+   * design rather than the fallback. Which modes there are, and whether each works, depends on how
+   * the build was assembled and on the device, so it is answered at the app edge.
    */
-  readonly fastModeAvailable: boolean
+  readonly deliveryModes: readonly DeliveryModeOffer[]
   /**
-   * Which push service fast mode would use.
+   * Which push service Instant would use.
    *
-   * Not decoration: the catalogue carries three descriptions of fast mode -- Apple's, Google's and
+   * Not decoration: the catalogue carries three descriptions of Instant -- Apple's, Google's and
    * Huawei's -- and onboarding has to name the one this build would actually talk to. Reading it
    * off `Platform.OS` would be wrong on Android, where a Play build and a Huawei build are the
    * same platform and different services, so this is answered where the build is assembled.
@@ -184,9 +253,49 @@ export interface NotificationsPort {
    * off the other is what put a phone's question on a desktop screen.
    */
   readonly notificationModesApply: boolean
+  /**
+   * Where Instant gets its push token: null where this build has no push service behind it,
+   * which is also when Instant is unavailable. See `PushTokenSource`.
+   */
+  readonly pushTokens: PushTokenSource | null
+  /** Null where there is no push service. See `PushInstallMarker`. */
+  readonly pushInstallMarker: PushInstallMarker | null
+  /**
+   * Whether a notification makes its sound while the app is in front, until somebody chooses. On
+   * for both phones, though legacy iOS has it off.
+   */
+  readonly soundWhenOpenDefault: boolean
+  /** Whether the OS lets the app post notifications, or null where it cannot be asked. */
+  readonly notificationsAllowed: (() => Promise<boolean>) | null
+  /** Opens the OS's notification settings for the app, or null where there are none to open. */
+  readonly openSettings: (() => void) | null
+  /** Android's notification channels: opens one channel's own settings. Null elsewhere. */
+  readonly openChannelSettings: ((channel: NotificationChannel) => void) | null
+  /**
+   * Android's battery-optimisation exemption, which the background delivery modes depend on:
+   * whether the app has it, and asking for it or giving it back. Null elsewhere.
+   */
+  readonly backgroundActivity: { allowed(): Promise<boolean>; change(): void } | null
+  /** Whether iOS has Background App Refresh on for the app. Null elsewhere. */
+  readonly backgroundRefreshOn: (() => Promise<boolean>) | null
+  /**
+   * Plays one of the notification sounds, as the Sound screen does when one is picked. Null where
+   * the sound is not chosen in the app, which hides the Sound row: Android sets it on each
+   * notification channel in its own settings, and desktop has only an on or off switch.
+   */
+  readonly playSound: ((sound: NotificationSound) => void) | null
+  /** Posts a sample notification, or null where the platform cannot post one. */
+  readonly preview: ((sample: { title: string; body: string }) => Promise<void>) | null
   requestPermission(): Promise<boolean>
-  show(notification: { conversationId: string; title: string; body: string }): Promise<void>
-  onTap(handler: (conversationId: string) => void): () => void
+  /**
+   * Posts a notification for a message that arrived while the app runs, in the platform's words
+   * (see `followNotifications`). `audio` is desktop's switch; the phones' sound is their own. Null
+   * where nothing posts one.
+   */
+  readonly post: ((notification: IncomingNotification, options: { audio: boolean }) => void) | null
+  /** Takes down notifications by their ids, posted here or by a push. Null where none are. */
+  readonly remove: ((ids: readonly string[]) => void) | null
+  onTap(handler: (tap: NotificationTap) => void): () => void
   setBadgeCount(count: number): Promise<void>
 }
 
@@ -345,6 +454,12 @@ export interface FlagsPort {
 export interface LogsPort {
   /** Everything written so far on disk, then the retained files, oldest first. */
   retained(): Promise<LogFileInfo[]>
+  /**
+   * The runs of processes that write beside the app's logs rather than through it - the iOS
+   * notification extension - for the export to add after the app's own. Null where no such process
+   * exists.
+   */
+  extensionRuns: (() => Promise<ExtensionRuns[]>) | null
   /** The first line of one file and the last of another: the window an export covers. */
   span(first: string, last: string): Promise<WithSpan>
   /**

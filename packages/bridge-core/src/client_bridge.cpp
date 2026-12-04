@@ -1,9 +1,11 @@
 #include "session_bridge/client_bridge.hpp"
+#include "session_bridge/database_header.hpp"
 
 #include <session/client.hpp>
 #include <session/client/conversation.hpp>
 #include <session/client/conversation_id.hpp>
 #include <session/client/error_codes.hpp>
+#include <session/config/local.hpp>
 #include <session/core/devices.hpp>
 #include <session/image/source.hpp>
 #include <session/image/thumbhash.hpp>
@@ -13,6 +15,7 @@
 #include <session/network/ip_country.hpp>
 #include <session/network/network_opt.hpp>
 #include <session/network/session_network.hpp>
+#include <session/push/notifications.hpp>
 #include <session/sqlite.hpp>
 
 #include <oxenc/hex.h>
@@ -26,8 +29,10 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -36,18 +41,24 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_set>
 #include <optional>
 #include <ranges>
+#include <shared_mutex>
 #include <span>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "convert.hpp"
 #include "session_bridge/media_url.hpp"
+#include "session_bridge/notification_sound.hpp"
+#include "session_bridge/push_handler.hpp"
 #include "session_bridge/staged_thumbnails.hpp"
 #include "session_bridge/utf8_path.hpp"
+#include "session_bridge/worker.hpp"
 #include "mark_downloaded.hpp"
 
 namespace session_bridge {
@@ -56,6 +67,16 @@ namespace session_bridge {
 using namespace ::session;
 
 namespace {
+
+    /// A request refused, or cut off, because the Client is closed for the background: never a
+    /// wrong request, and one to ask again once the Client is back. The fake and the TypeScript
+    /// client say the same (`CLIENT_CLOSED`).
+    constexpr std::string_view CLIENT_CLOSED = "client.closed";
+    constexpr std::string_view CLIENT_CLOSED_MESSAGE =
+            "the client is closed while the app is in the background";
+
+    /// A media fetch's answer when a close for the background destroyed the Client first.
+    Media closed_media() { return Media{std::string{CLIENT_CLOSED_MESSAGE}, {}, {}}; }
 
     /// libsession reports "no such thing" as an empty optional rather than an error, and the two
     /// mean different things to a caller. Said once here so every command spells it the same way.
@@ -361,6 +382,20 @@ namespace {
 struct ClientBridge::Impl {
     Sink sink;
     std::unique_ptr<client::Client> client;
+    /// Push subscription for `client`, made on first use. It holds a reference to the Client it was
+    /// made for, so it goes first wherever the Client is replaced or destroyed.
+    std::optional<push::Notifications> notifications;
+    /// Held shared by a push handled on `client` (`ClientBridge::handle_push`), which runs without
+    /// `client_lock` so that requests are not stalled behind a fetch; held exclusively by whatever
+    /// drops `notifications`, which every replacement of `client` does first.
+    std::shared_mutex push_use;
+
+    /// Drops `notifications` once no push is being handled on the Client. Under `client_lock`, so
+    /// that no push can start in between.
+    void retire_notifications() {
+        std::unique_lock use{push_use};
+        notifications.reset();
+    }
     /// Why there is no client, when the database would not open: what every request is refused
     /// with until a discard opens a fresh one. Empty while a client is open.
     std::string open_failure;
@@ -421,7 +456,210 @@ struct ClientBridge::Impl {
     /// its destructor, which would otherwise reach a sink the adapter is tearing down.
     bool network_status_open = true;
 
-    explicit Impl(Sink s, InitOptions o) : sink{std::move(s)}, options{std::move(o)} {}
+    /// Where the Client is in closing for the background (`closeClient`).
+    ///
+    /// While `waiting`, it works as before and nothing may replace it, so the close can ask it
+    /// whether anything is outbound without holding `client_lock`. From `destroying` on, `client`
+    /// is empty and every request but `reopenClient` is refused at once.
+    enum class Background { open, waiting, destroying, closed };
+    Background background = Background::open;
+    /// Held by every request and media fetch while it reads `client`, and by the close while it
+    /// moves between states. Never held while the Client is destroyed, which waits for whatever SQL
+    /// Core is running: a request then is refused rather than left waiting on the caller's thread.
+    /// Recursive, so a sink that answers synchronously and is asked again from there cannot
+    /// deadlock against itself.
+    std::recursive_mutex client_lock;
+    /// Set by `reopenClient` while the close waits, so that it keeps the Client; read by the close
+    /// without the lock, between its checks for outbound work. Read only by the close: once it is
+    /// called off, the Client is open as before.
+    std::atomic<bool> close_called_off{false};
+    /// Set once the bridge itself is closing. Ends a close still waiting, and keeps any push,
+    /// action or notification from starting on the Client after it.
+    std::atomic<bool> bridge_closing{false};
+    /// A `reopenClient` that came while the Client was being destroyed: answered by the close
+    /// once it has built the Client again. Under `client_lock`.
+    std::optional<double> reopen_waiting;
+    /// The close's own thread, so that `close` can wait for it before the Impl it answers on goes.
+    /// Set once it has answered, so that the next close can join it without waiting.
+    std::thread closer;
+    std::atomic<bool> closer_done{true};
+    /// Requests handed to the Client and not answered yet. Destroying the Client for the
+    /// background cancels the work that would have answered them, so the close answers them
+    /// instead; nothing above has a timeout, and a request left unanswered is a caller waiting for
+    /// ever.
+    std::mutex unanswered_m;
+    std::unordered_set<double> unanswered;
+
+    /// Media fetches handed to the Client and not answered yet, each as a way to fail it. Not
+    /// requests, so `unanswered` misses them, and destroying the Client drops the work that would
+    /// have answered them without calling it. Shared, because a staged thumbnail can be answered
+    /// from its decoder after the Impl is gone.
+    struct UnansweredMedia {
+        std::mutex m;
+        uint64_t next = 0;
+        std::unordered_map<uint64_t, std::function<void()>> fail;
+    };
+    std::shared_ptr<UnansweredMedia> unanswered_media = std::make_shared<UnansweredMedia>();
+
+    /// `cb`, called once: with the Client's answer, or with `closed` by a close for the background
+    /// that destroyed the Client before it answered.
+    template <typename Answer>
+    std::function<void(Answer)> answered_once(std::function<void(Answer)> cb, Answer closed) {
+        struct Slot {
+            std::mutex m;
+            std::function<void(Answer)> cb;
+            std::function<void(Answer)> take() {
+                std::lock_guard l{m};
+                return std::exchange(cb, nullptr);
+            }
+        };
+        auto slot = std::make_shared<Slot>();
+        slot->cb = std::move(cb);
+        auto media = unanswered_media;
+        uint64_t key;
+        {
+            std::lock_guard l{media->m};
+            key = media->next++;
+            media->fail.emplace(key, [slot, closed = std::move(closed)]() mutable {
+                if (auto cb = slot->take())
+                    cb(std::move(closed));
+            });
+        }
+        return [media, key, slot](Answer answer) {
+            {
+                std::lock_guard l{media->m};
+                media->fail.erase(key);
+            }
+            if (auto cb = slot->take())
+                cb(std::move(answer));
+        };
+    }
+
+    /// Fails every media fetch still waiting, once the Client that would have answered is gone.
+    void fail_unanswered_media() {
+        std::unordered_map<uint64_t, std::function<void()>> cut_off;
+        {
+            std::lock_guard l{unanswered_media->m};
+            cut_off = std::exchange(unanswered_media->fail, {});
+        }
+        for (auto& [key, fail] : cut_off)
+            fail();
+    }
+
+    /// Notifications for messages that arrive while the Client is open, decided on `arrival_worker`
+    /// because deciding waits on the Client's loop, which delivered them. Shared with each job, and
+    /// held by it while it runs, so that `close` can clear `impl` and know no job still uses it.
+    struct ArrivalState {
+        std::mutex m;
+        Impl* impl = nullptr;
+        /// The person's word for themselves, which a mention of them becomes. Under its own lock,
+        /// taken with nothing else held after it: it is set from `call`, which holds
+        /// `client_lock`, and a job holding `m` takes `client_lock`, so setting it under `m`
+        /// would let the two wait on each other.
+        std::mutex you_m;
+        std::string you;
+
+        std::string you_now() {
+            std::lock_guard lock{you_m};
+            return you;
+        }
+        /// A refresh is queued and not yet started, so another change need not queue one.
+        std::atomic<bool> refresh_queued{false};
+        /// The badge last reported, so that only a change is.
+        std::optional<int64_t> badge;
+    };
+    std::shared_ptr<ArrivalState> arrival = std::make_shared<ArrivalState>();
+    Worker arrival_worker;
+
+    /// When this device first had the account, in Core's globals: set once and never moved, since
+    /// what is older is the history a restore fetches (see `decide_arrivals`).
+    static constexpr std::string_view HORIZON_KEY = "notifications.horizon";
+
+    /// Runs `f` on the open Client and its push subscription off Core's loop, as a push handled on
+    /// it is: not at all while there is no account or the Client is closing for the background.
+    template <typename F>
+    void on_open_notifications(F&& f) {
+        std::shared_lock use{push_use, std::defer_lock};
+        {
+            std::lock_guard lock{client_lock};
+            if (bridge_closing || !client || background != Background::open ||
+                !client->core.globals.have_account())
+                return;
+            push_notifications();
+            use.lock();
+        }
+        f(*client, *notifications);
+    }
+
+    /// Takes down what was read or deleted, and reports the badge when it moved. Under
+    /// `arrival->m`.
+    void refresh_notifications_now(client::Client& c, push::Notifications& n) {
+        auto refresh = session_bridge::refresh_notifications(c, n);
+        if (!refresh.stale.empty())
+            event(NotificationsStaleSessionEvent{std::move(refresh.stale)});
+        if (arrival->badge != refresh.badge) {
+            arrival->badge = refresh.badge;
+            event(BadgeSessionEvent{static_cast<double>(refresh.badge)});
+        }
+    }
+
+    /// Queued from Core's loop as messages arrive. Takes copies: the batch itself is moved into its
+    /// event before this job runs.
+    void notify_arrivals(std::vector<client::Message> incoming) {
+        arrival_worker.post([state = arrival, incoming = std::move(incoming)] {
+            std::lock_guard guard{state->m};
+            if (!state->impl)
+                return;
+            state->impl->on_open_notifications([&](client::Client& c, push::Notifications& n) {
+                using sys_ms = std::chrono::sys_time<std::chrono::milliseconds>;
+                auto& globals = c.core.globals;
+                auto now = std::chrono::floor<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now());
+                auto stored = globals.get_integer(HORIZON_KEY);
+                // None yet, on a new install, a restore, or the first run of a build with this:
+                // what has arrived is history, and from now on nothing is.
+                if (!stored)
+                    globals.set(HORIZON_KEY, int64_t{now.time_since_epoch().count()});
+                sys_ms horizon = stored ? sys_ms{std::chrono::milliseconds{*stored}} : now;
+                for (auto& shown : decide_arrivals(n, incoming, state->you_now(), horizon))
+                    state->impl->event(NotificationSessionEvent{
+                            to_bridge(std::move(shown.content), shown.message_id)});
+                state->impl->refresh_notifications_now(c, n);
+            });
+        });
+    }
+
+    /// Queued from Core's loop when read state may have changed; one at a time.
+    void queue_notification_refresh() {
+        if (arrival->refresh_queued.exchange(true))
+            return;
+        arrival_worker.post([state = arrival] {
+            state->refresh_queued = false;
+            std::lock_guard guard{state->m};
+            if (!state->impl)
+                return;
+            state->impl->on_open_notifications([&](client::Client& c, push::Notifications& n) {
+                state->impl->refresh_notifications_now(c, n);
+            });
+        });
+    }
+
+    /// Reports a badge of none, as a device with no account has: the unread messages it counted
+    /// went with the database. On the arrival worker, as a refresh is, since `m` is taken before
+    /// `client_lock` and a discard holds that.
+    void queue_badge_reset() {
+        arrival_worker.post([state = arrival] {
+            std::lock_guard guard{state->m};
+            if (!state->impl || state->badge == 0)
+                return;
+            state->badge = 0;
+            state->impl->event(BadgeSessionEvent{0});
+        });
+    }
+
+    explicit Impl(Sink s, InitOptions o) : sink{std::move(s)}, options{std::move(o)} {
+        arrival->you = options.notification_you;
+    }
 
     /// Builds the Client, and can do it again.
     ///
@@ -430,6 +668,7 @@ struct ClientBridge::Impl {
     /// can be rebuilt as often as needed. They are moved into the Client, which is why they are
     /// constructed here on each call rather than held.
     void open_client() {
+        retire_notifications();
         auto* impl = this;
 
         // Every handler does the same two things and nothing else: fill a frame, and hand it to the
@@ -445,11 +684,15 @@ struct ClientBridge::Impl {
                         [impl](client::AnyConversation&& c, client::ListPlacement&& p) {
                             impl->event(ConversationUpdatedSessionEvent{
                                     to_bridge(std::move(c)), to_bridge(std::move(p))});
+                            // Read here or elsewhere, muted, or a request approved.
+                            impl->queue_notification_refresh();
                         },
                 .conversation_removed =
                         [impl](client::ConversationId&& id, client::ConversationList list) {
                             impl->event(ConversationRemovedSessionEvent{
                                     id.to_string(), to_bridge(list)});
+                            // Its unread messages leave the badge, and its notifications go stale.
+                            impl->queue_notification_refresh();
                         },
                 // No whole-list handlers. The placements above are complete on their own, and an
                 // unset list handler is what spares libsession reading the whole list on every
@@ -459,11 +702,19 @@ struct ClientBridge::Impl {
                 // conversation, which is why neither of these is told one.
                 .messages_added =
                         [impl](std::vector<client::Message>&& ms) {
+                            std::vector<client::Message> incoming;
+                            for (const auto& m : ms)
+                                if (!m.outgoing)
+                                    incoming.push_back(m);
                             impl->event(MessagesAddedSessionEvent{to_bridge(std::move(ms))});
+                            if (!incoming.empty())
+                                impl->notify_arrivals(std::move(incoming));
                         },
                 .messages_updated =
                         [impl](std::vector<client::Message>&& ms) {
                             impl->event(MessagesUpdatedSessionEvent{to_bridge(std::move(ms))});
+                            // Deleted, or unsent by its author.
+                            impl->queue_notification_refresh();
                         },
                 .history_replaced =
                         [impl](const client::ConversationId& id) {
@@ -506,8 +757,12 @@ struct ClientBridge::Impl {
             return with_edge(std::forward<decltype(key)>(key)...);
         };
 
-        if (options.raw_key)
-            client = open(sqlite::raw_key{*options.raw_key});
+        if (options.raw_key) {
+            sqlite::raw_key raw{*options.raw_key};
+            client = opens_with_plaintext_header(options.db_path, options.plaintext_header_when_new)
+                           ? open(raw, sqlite::plaintext_header)
+                           : open(raw);
+        }
         else if (options.password)
             client = open(sqlite::argon2id_password{*options.password});
         else
@@ -630,6 +885,10 @@ struct ClientBridge::Impl {
     void on_account() {
         publish_device_info();
         attach_network();
+        // What went stale while another process had the database, as iOS's notification extension
+        // does while the app is away and cannot take a notification down itself, comes down now;
+        // and the badge is reported afresh for the app's icon.
+        queue_notification_refresh();
     }
 
     /// Marks the account about to be minted as one nobody has confirmed yet.
@@ -695,7 +954,13 @@ struct ClientBridge::Impl {
     }
 
     void respond(double id, Result result) {
+        answered(id);
         emit(ResponseFrame{Response{id, std::nullopt, std::nullopt, std::move(result)}});
+    }
+
+    void answered(double id) {
+        std::lock_guard lock{unanswered_m};
+        unanswered.erase(id);
     }
 
     void ok(double id) {
@@ -704,6 +969,7 @@ struct ClientBridge::Impl {
 
     void fail(
             double id, std::string_view message, std::optional<std::string> code = std::nullopt) {
+        answered(id);
         emit(ResponseFrame{Response{id, std::string{message}, std::move(code), std::nullopt}});
     }
 
@@ -819,16 +1085,18 @@ struct ClientBridge::Impl {
             respond(id, AccountInfoResult{AccountInfo{false, std::nullopt, std::nullopt, false}});
             return;
         }
-        client->display_name(on(id, [this, id](std::string name) {
+        // The Client this was asked of, not the member: a close for the background can take the
+        // member before the answer runs, and the Client outlives its own loop's work.
+        client->display_name(on(id, [this, id, c = client.get()](std::string name) {
             std::optional<std::string> display_name;
             if (!name.empty())
                 display_name = std::move(name);
             respond(id,
                     AccountInfoResult{AccountInfo{
                             true,
-                            client->core.globals.session_id_hex(),
+                            c->core.globals.session_id_hex(),
                             std::move(display_name),
-                            client->core.network() != nullptr}});
+                            c->core.network() != nullptr}});
         }));
     }
 
@@ -921,6 +1189,7 @@ struct ClientBridge::Impl {
         // Closed before anything is removed. Deleting a database out from under an open handle
         // leaves its pages alive until the last descriptor closes, which looks exactly like having
         // worked and is not.
+        retire_notifications();
         client.reset();
 
         std::error_code ec;
@@ -941,6 +1210,7 @@ struct ClientBridge::Impl {
         open_failure.clear();
         if (options.on_database_replaced)
             options.on_database_replaced();
+        queue_badge_reset();
     }
 
     void handle(double id, const DiscardAccountCommand&) {
@@ -1066,6 +1336,123 @@ struct ClientBridge::Impl {
         ok(id);
     }
 
+    void handle(double id, const CloseClientCommand& cmd) {
+        auto wait = std::chrono::milliseconds{whole<int64_t>(cmd.wait_ms, "closeClient.waitMs")};
+        if (wait.count() < 0)
+            throw std::invalid_argument{"closeClient: waitMs must not be negative"};
+        if (background != Background::open || !closer_done)
+            throw std::logic_error{"closeClient: the client is already closing"};
+        if (closer.joinable())
+            closer.join();
+        background = Background::waiting;
+        close_called_off = false;
+        closer_done = false;
+        // Off the caller's thread, which is the app's JavaScript thread: the wait and the
+        // destruction together can take seconds.
+        closer = std::thread([this, id, wait] {
+            close_for_background(id, wait);
+            closer_done = true;
+        });
+    }
+
+    /// `closeClient`'s work, on its own thread.
+    void close_for_background(double id, std::chrono::milliseconds wait) {
+        auto started = std::chrono::steady_clock::now();
+        auto since = [](std::chrono::steady_clock::time_point from) {
+            return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now() - from)
+                                               .count());
+        };
+
+        // Nothing replaces the Client while `waiting` (see `call`), so it can be asked without
+        // the lock, and a request meanwhile is not held up by this.
+        bool busy = client->outbound_busy();
+        while (busy && !close_called_off && !bridge_closing &&
+               std::chrono::steady_clock::now() - started < wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            busy = client->outbound_busy();
+        }
+        auto waited_ms = since(started);
+
+        std::unique_ptr<client::Client> dying;
+        {
+            std::lock_guard lock{client_lock};
+            if (close_called_off || bridge_closing) {
+                respond(id, ClientClosedResult{false, waited_ms, 0, busy});
+                return;
+            }
+            background = Background::destroying;
+            retire_notifications();
+            dying = std::move(client);
+        }
+
+        // Waits for whatever SQL Core is running. Nothing interrupts it: a statement that outlasts
+        // the background time is a bug in libsession, and the OS's kill is what reports it.
+        auto destroying = std::chrono::steady_clock::now();
+        dying.reset();
+        auto close_ms = since(destroying);
+
+        std::optional<double> reopen;
+        {
+            std::lock_guard lock{client_lock};
+            background = Background::closed;
+            reopen = std::exchange(reopen_waiting, std::nullopt);
+        }
+        std::unordered_set<double> cut_off;
+        {
+            std::lock_guard lock{unanswered_m};
+            cut_off = std::exchange(unanswered, {});
+        }
+        cut_off.erase(id);
+        for (auto request : cut_off)
+            fail(request, CLIENT_CLOSED_MESSAGE, std::string{CLIENT_CLOSED});
+        fail_unanswered_media();
+        respond(id, ClientClosedResult{true, waited_ms, close_ms, busy});
+        // Not while the bridge itself is closing.
+        if (reopen && bridge_closing) {
+            fail(*reopen, "reopenClient: the bridge is closing");
+        } else if (reopen) {
+            std::lock_guard lock{client_lock};
+            reopen_client(*reopen);
+        }
+    }
+
+    void handle(double id, const ReopenClientCommand&) { reopen_client(id); }
+
+    void handle(double id, const SetReceivingCommand& cmd) {
+        client->core.set_receiving(cmd.on);
+        ok(id);
+    }
+
+    /// Under `client_lock`.
+    void reopen_client(double id) {
+        switch (background) {
+            case Background::open: ok(id); return;
+            case Background::waiting:
+                // Kept: the close sees this before it lets the Client go.
+                close_called_off = true;
+                background = Background::open;
+                ok(id);
+                return;
+            case Background::destroying:
+                if (reopen_waiting)
+                    fail(*reopen_waiting, "reopenClient: asked again before the client was back");
+                // Answered by the close once it has built the Client again.
+                reopen_waiting = id;
+                return;
+            case Background::closed: break;
+        }
+        try {
+            open_client();
+        } catch (const std::exception& e) {
+            fail(id, std::string{"reopenClient: "} + e.what());
+            return;
+        }
+        background = Background::open;
+        on_account();
+        ok(id);
+    }
+
     void handle(double id, const PollOnceCommand&) {
         // Core owns its poll ticker and exposes no one-shot entry point. Asking for one is the
         // first of the background-and-push questions in docs/STATUS.md; until it is answered
@@ -1073,8 +1460,94 @@ struct ClientBridge::Impl {
         fail(id, "pollOnce is not supported by this libsession build");
     }
 
-    void handle(double id, const SetPushTokenCommand&) {
-        fail(id, "setPushToken is not implemented by the bridge yet");
+    static push::Service push_service(PushService service) {
+        switch (service) {
+            case PushService::apns: return push::Service::apns;
+            case PushService::apns_sandbox: return push::Service::apns_sandbox;
+            case PushService::firebase: return push::Service::firebase;
+            case PushService::huawei: return push::Service::huawei;
+        }
+        throw std::invalid_argument{"setPushToken.service is not a push service"};
+    }
+
+    static NotificationContent notification_content(config::notify_content stored) {
+        switch (stored) {
+            // Unset means the default, which is to show both.
+            case config::notify_content::defaulted:
+            case config::notify_content::name_and_preview:
+                return NotificationContent::name_and_content;
+            case config::notify_content::name_no_preview: return NotificationContent::name_only;
+            case config::notify_content::no_name_no_preview: return NotificationContent::none;
+        }
+        return NotificationContent::name_and_content;
+    }
+
+    static config::notify_content notify_content(NotificationContent content) {
+        switch (content) {
+            case NotificationContent::name_and_content:
+                return config::notify_content::name_and_preview;
+            case NotificationContent::name_only: return config::notify_content::name_no_preview;
+            case NotificationContent::none: return config::notify_content::no_name_no_preview;
+        }
+        throw std::invalid_argument{"setNotificationContent.content is not a content setting"};
+    }
+
+    push::Notifications& push_notifications() {
+        if (!notifications)
+            notifications.emplace(*client);
+        return *notifications;
+    }
+
+    void handle(double id, const SetPushTokenCommand& cmd) {
+        if (cmd.token.empty())
+            throw std::invalid_argument{"setPushToken.token must not be empty"};
+        push_notifications().subscribe(
+                {push_service(cmd.service), cmd.token},
+                on(id,
+                   [this, id](push::SubscribeResult r) {
+                       respond(id, BoolResult{r == push::SubscribeResult::subscribed});
+                   }),
+                cmd.force.value_or(false));
+    }
+
+    void handle(double id, const ClearPushTokenCommand&) {
+        push_notifications().unsubscribe(on(id, [this, id](bool) { ok(id); }));
+    }
+
+    // The device's local settings are Core's, read and written on its loop like every config.
+    void handle(double id, const GetNotificationContentCommand&) {
+        auto stored = client->core.loop().call_get(
+                [&] { return client->core.configs.local().get_notification_content(); });
+        respond(id, NotificationContentResult{notification_content(stored)});
+    }
+
+    void handle(double id, const SetNotificationContentCommand& cmd) {
+        client->core.loop().call_get([&] {
+            client->core.configs.local().set_notification_content(notify_content(cmd.content));
+        });
+        ok(id);
+    }
+
+    void handle(double id, const SetNotificationYouCommand& cmd) {
+        {
+            std::lock_guard guard{arrival->you_m};
+            arrival->you = cmd.you;
+        }
+        ok(id);
+    }
+
+    void handle(double id, const GetNotificationSoundCommand&) {
+        auto stored = client->core.loop().call_get(
+                [&] { return client->core.configs.local().get_ios_notification_sound(); });
+        respond(id, NotificationSoundResult{notification_sound(stored)});
+    }
+
+    void handle(double id, const SetNotificationSoundCommand& cmd) {
+        client->core.loop().call_get([&] {
+            client->core.configs.local().set_ios_notification_sound(
+                    stored_notification_sound(cmd.sound));
+        });
+        ok(id);
     }
 
     void handle(double id, const HandlePushPayloadCommand&) {
@@ -1171,8 +1644,12 @@ struct ClientBridge::Impl {
                 whole<int64_t>(from.id, std::string{field} + ".id")};
     }
 
-    void read_page(double id, const std::string& conversation_id, client::MessagePage page) {
-        convo(conversation_id)
+    void read_page(
+            client::Client& c,
+            double id,
+            const std::string& conversation_id,
+            client::MessagePage page) {
+        client::Conversation{c, client::ConversationId::parse(conversation_id)}
                 .messages(std::move(page), on(id, [this, id](client::MessagePageResult page) {
                     std::vector<Message> out;
                     out.reserve(page.messages.size());
@@ -1195,7 +1672,7 @@ struct ClientBridge::Impl {
         if (cmd.after)
             page.after = cursor(*cmd.after, "getMessages.after");
         if (!cmd.around) {
-            read_page(id, cmd.conversation_id, std::move(page));
+            read_page(*client, id, cmd.conversation_id, std::move(page));
             return;
         }
         // Checked here because the cursor is only read a call later, and libsession's own refusal
@@ -1209,7 +1686,8 @@ struct ClientBridge::Impl {
         client->message(
                 target,
                 on(id,
-                   [this, id, target, conversation_id, page](
+                   // The Client asked, not the member, as in `getAccountInfo`.
+                   [this, id, target, conversation_id, page, c = client.get()](
                            std::optional<client::Message> found) {
                        if (!found || found->conversation.to_string() != conversation_id) {
                            fail(id,
@@ -1219,7 +1697,7 @@ struct ClientBridge::Impl {
                        }
                        auto window = page;
                        window.around = found->cursor();
-                       read_page(id, conversation_id, std::move(window));
+                       read_page(*c, id, conversation_id, std::move(window));
                    }));
     }
 
@@ -1618,6 +2096,7 @@ struct ClientBridge::Impl {
 
 ClientBridge::ClientBridge(InitOptions options, Sink sink) :
         _impl{std::make_unique<Impl>(std::move(sink), options)} {
+    _impl->arrival->impl = _impl.get();
 
     // **A database that will not open leaves a bridge without a client, not no bridge.** Thrown
     // from here it took the bridge with it, so the app had nothing to ask and nothing to show: on
@@ -1655,6 +2134,18 @@ ClientBridge::~ClientBridge() {
 void ClientBridge::close() {
     if (!_impl)
         return;
+    // Before anything takes `client_lock`, which a running arrival job may be waiting on while it
+    // holds the state: this waits for that job, and no later one reaches the Impl.
+    {
+        std::lock_guard guard{_impl->arrival->m};
+        _impl->arrival->impl = nullptr;
+    }
+    _impl->arrival_worker.stop();
+    // A close for the background still under way answers on this Impl, so it has to end first:
+    // cancelled if it is still waiting, and otherwise done once the Client it took is destroyed.
+    _impl->bridge_closing = true;
+    if (_impl->closer.joinable())
+        _impl->closer.join();
     // Order matters. remove_logger is serialised against logging, so once it returns the callback
     // is neither running nor reachable; destroying the Client then joins Core's loop, so nothing
     // is mid-emit by the time the Impl the two of them write to goes.
@@ -1667,13 +2158,75 @@ void ClientBridge::close() {
         std::lock_guard lock{_impl->network_status_lock};
         _impl->network_status_open = false;
     }
+    {
+        // `bridge_closing` keeps any push from starting on the Client after this.
+        std::lock_guard lock{_impl->client_lock};
+        _impl->retire_notifications();
+    }
     _impl->client.reset();
     // Waits a bounded moment for a decode under way, so a stuck one cannot hold up a quit.
     _impl->staged->close();
     _impl.reset();
 }
 
+std::optional<PushResult> ClientBridge::handle_push(
+        std::string_view enc_payload,
+        std::string_view you,
+        std::optional<std::string_view> open,
+        std::chrono::milliseconds deadline,
+        const std::function<void(std::string_view)>& log) {
+    if (!_impl)
+        return std::nullopt;
+    std::shared_lock use{_impl->push_use, std::defer_lock};
+    {
+        std::lock_guard lock{_impl->client_lock};
+        if (_impl->bridge_closing || !_impl->client ||
+            _impl->background != Impl::Background::open)
+            return std::nullopt;
+        _impl->push_notifications();
+        use.lock();
+    }
+    try {
+        return session_bridge::handle_push(
+                *_impl->client, *_impl->notifications, enc_payload, you, open, deadline, log);
+    } catch (const std::exception& e) {
+        return PushResult{
+                generic_notification(), {}, std::nullopt, std::string{"threw: "} + e.what()};
+    }
+}
+
+std::optional<ActionResult> ClientBridge::handle_action(
+        const NotificationAction& action,
+        std::chrono::milliseconds deadline,
+        const std::function<void(std::string_view)>& log) {
+    if (!_impl)
+        return std::nullopt;
+    // Held for the whole action, so the refresh its own changes queue waits: that refresh would
+    // take the conversation's notifications as stale first, and hand them to JavaScript, which an
+    // app woken only for the action may never run before it is frozen again. The action reports
+    // them instead, to the native code that takes them down.
+    std::lock_guard arrivals{_impl->arrival->m};
+    // As a push: held shared against a replacement of the Client, outside `client_lock`.
+    std::shared_lock use{_impl->push_use, std::defer_lock};
+    {
+        std::lock_guard lock{_impl->client_lock};
+        if (_impl->bridge_closing || !_impl->client ||
+            _impl->background != Impl::Background::open)
+            return std::nullopt;
+        _impl->push_notifications();
+        use.lock();
+    }
+    try {
+        return session_bridge::handle_action(
+                *_impl->client, *_impl->notifications, action, deadline, log);
+    } catch (const std::exception& e) {
+        return ActionResult{false, std::string{"threw: "} + e.what(), {}};
+    }
+}
+
 void ClientBridge::fetch_media(double message_id, double index, MediaHandler cb) {
+    // Held while the Client is read, so a close for the background cannot take it meanwhile.
+    auto lock = _impl ? std::unique_lock{_impl->client_lock} : std::unique_lock<std::recursive_mutex>{};
     if (!_impl || !_impl->client) {
         cb(Media{"the bridge is closed", {}, {}});
         return;
@@ -1707,7 +2260,7 @@ void ClientBridge::fetch_media(double message_id, double index, MediaHandler cb)
         }
     };
     auto join = std::make_shared<Join>();
-    join->cb = std::move(cb);
+    join->cb = _impl->answered_once<Media>(std::move(cb), closed_media());
 
     try {
         join->id = whole<int64_t>(message_id, "media.messageId");
@@ -1742,10 +2295,15 @@ void ClientBridge::fetch_media(double message_id, double index, MediaHandler cb)
 constexpr uint32_t thumbhash_long_edge = 32;
 
 void ClientBridge::fetch_thumbhash(double message_id, double index, ThumbhashHandler cb) {
+    // Held while the Client is read, so a close for the background cannot take it meanwhile.
+    auto lock = _impl ? std::unique_lock{_impl->client_lock} : std::unique_lock<std::recursive_mutex>{};
     if (!_impl || !_impl->client) {
         cb(Thumbhash{"the bridge is closed", 0, 0, {}});
         return;
     }
+
+    cb = _impl->answered_once<Thumbhash>(
+            std::move(cb), Thumbhash{std::string{CLIENT_CLOSED_MESSAGE}, 0, 0, {}});
 
     try {
         const int64_t id = whole<int64_t>(message_id, "thumbhash.messageId");
@@ -1795,10 +2353,14 @@ void ClientBridge::fetch_thumbhash(double message_id, double index, ThumbhashHan
 }
 
 void ClientBridge::fetch_thumbnail(double message_id, double index, MediaHandler cb) {
+    // Held while the Client is read, so a close for the background cannot take it meanwhile.
+    auto lock = _impl ? std::unique_lock{_impl->client_lock} : std::unique_lock<std::recursive_mutex>{};
     if (!_impl || !_impl->client) {
         cb(Media{"the bridge is closed", {}, {}});
         return;
     }
+
+    cb = _impl->answered_once<Media>(std::move(cb), closed_media());
 
     try {
         const int64_t id = whole<int64_t>(message_id, "thumbnail.messageId");
@@ -1829,10 +2391,14 @@ void ClientBridge::fetch_thumbnail(double message_id, double index, MediaHandler
 }
 
 void ClientBridge::fetch_rendition(double message_id, double index, MediaHandler cb) {
+    // Held while the Client is read, so a close for the background cannot take it meanwhile.
+    auto lock = _impl ? std::unique_lock{_impl->client_lock} : std::unique_lock<std::recursive_mutex>{};
     if (!_impl || !_impl->client) {
         cb(Media{"the bridge is closed", {}, {}});
         return;
     }
+
+    cb = _impl->answered_once<Media>(std::move(cb), closed_media());
 
     try {
         const int64_t id = whole<int64_t>(message_id, "rendition.messageId");
@@ -1866,6 +2432,8 @@ void ClientBridge::fetch_rendition(double message_id, double index, MediaHandler
 }
 
 std::function<void()> ClientBridge::fetch_staged_thumbnail(std::string path, MediaHandler cb) {
+    // Held while the Client is read, so a close for the background cannot take it meanwhile.
+    auto lock = _impl ? std::unique_lock{_impl->client_lock} : std::unique_lock<std::recursive_mutex>{};
     if (!_impl || !_impl->client) {
         cb(Media{"the bridge is closed", {}, {}});
         return [] {};
@@ -1880,18 +2448,27 @@ std::function<void()> ClientBridge::fetch_staged_thumbnail(std::string path, Med
 
     // The edge libsession will make this file's thumbnail at once it is sent, so the tile and the
     // message it becomes draw the same picture.
-    _impl->client->thumbnail_edge([staged = _impl->staged,
-                                   deferred,
-                                   path = std::move(path),
-                                   cb = std::move(cb)](session::Expected<uint32_t> edge) mutable {
-        if (!edge) {
-            cb(Media{std::string{edge.error().message}, {}, {}});
-            return;
-        }
-        deferred.make(
-                [&] { return staged->request(std::move(path), *edge, std::move(cb)); },
-                [&] { cb(Media{"cancelled", {}, {}}); });
-    });
+    // Only the edge waits on the Client, so only it is failed by a close that destroys the Client;
+    // the decode after it goes on without one. No edge here means the Client went first.
+    using Edge = std::optional<session::Expected<uint32_t>>;
+    auto on_edge = _impl->answered_once<Edge>(
+            [staged = _impl->staged, deferred, path = std::move(path), cb = std::move(cb)](
+                    Edge edge) mutable {
+                if (!edge) {
+                    cb(Media{std::string{CLIENT_CLOSED_MESSAGE}, {}, {}});
+                    return;
+                }
+                if (!*edge) {
+                    cb(Media{std::string{edge->error().message}, {}, {}});
+                    return;
+                }
+                deferred.make(
+                        [&] { return staged->request(std::move(path), **edge, std::move(cb)); },
+                        [&] { cb(Media{"cancelled", {}, {}}); });
+            },
+            Edge{});
+    _impl->client->thumbnail_edge(
+            [on_edge](session::Expected<uint32_t> edge) { on_edge(Edge{std::move(edge)}); });
 
     return deferred.canceller();
 }
@@ -1908,6 +2485,21 @@ void ClientBridge::call(Request request) {
     // simply stopped, with nothing said anywhere.
     //
     // A discard is the exception: it is what replaces a database that would not open.
+    std::unique_lock lock{_impl->client_lock};
+    if (_impl->background != Impl::Background::open) {
+        bool reopen = std::holds_alternative<ReopenClientCommand>(request.command);
+        // While the close waits, the Client works as before, but nothing may replace it.
+        bool usable = _impl->background == Impl::Background::waiting &&
+                      !std::holds_alternative<DiscardAccountCommand>(request.command);
+        if (reopen) {
+            _impl->reopen_client(request.id);
+            return;
+        }
+        if (!usable) {
+            _impl->fail(request.id, CLIENT_CLOSED_MESSAGE, std::string{CLIENT_CLOSED});
+            return;
+        }
+    }
     if (!_impl->client && !std::holds_alternative<DiscardAccountCommand>(request.command)) {
         _impl->fail(
                 request.id,
@@ -1917,6 +2509,11 @@ void ClientBridge::call(Request request) {
         return;
     }
 
+    // Not the warm-up, which runs on a network of its own and is answered whatever the Client does.
+    if (!std::holds_alternative<WarmNetworkCacheCommand>(request.command)) {
+        std::lock_guard tracked{_impl->unanswered_m};
+        _impl->unanswered.insert(request.id);
+    }
     try {
         _impl->dispatch(request);
     } catch (const std::exception& e) {

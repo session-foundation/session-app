@@ -1,8 +1,10 @@
 #include <napi.h>
 #include <session_bridge/client_bridge.hpp>
 #include <session_bridge/decode_plan.hpp>
+#include <session_bridge/log_sweep.hpp>
 #include <session_bridge/gen/napi.hpp>
 #include <session_bridge/media_url.hpp>
+#include <session_bridge/notification_text.hpp>
 #include <session_bridge/utf8_path.hpp>
 
 #include <cstdint>
@@ -12,6 +14,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -71,6 +74,9 @@ class SessionBridge : public Napi::ObjectWrap<SessionBridge> {
             init.password = options.Get("password").As<Napi::String>().Utf8Value();
         }
 
+        if (options.Has("plaintextHeaderWhenNew"))
+            init.plaintext_header_when_new =
+                    options.Get("plaintextHeaderWhenNew").ToBoolean().Value();
         if (options.Has("deferAccount"))
             init.defer_account = options.Get("deferAccount").ToBoolean().Value();
         if (options.Has("netid") && !options.Get("netid").IsUndefined())
@@ -118,6 +124,8 @@ class SessionBridge : public Napi::ObjectWrap<SessionBridge> {
         }
         if (options.Has("deviceType") && !options.Get("deviceType").IsUndefined())
             init.device_type = options.Get("deviceType").As<Napi::String>().Utf8Value();
+        if (options.Has("notificationYou") && !options.Get("notificationYou").IsUndefined())
+            init.notification_you = options.Get("notificationYou").As<Napi::String>().Utf8Value();
         if (options.Has("logCategories") && !options.Get("logCategories").IsUndefined()) {
             Napi::Value value = options.Get("logCategories");
             if (!value.IsArray())
@@ -482,14 +490,121 @@ Napi::Value PlanDecode(const Napi::CallbackInfo& info) {
     return result;
 }
 
+/// `sweepLog(salt, text) -> string`, the shim's copy of the log sweep, so the addon's tests can
+/// hold it to the vectors `@session/logging` answers (see `log_sweep.hpp`).
+Napi::Value SweepLog(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsTypedArray() ||
+        info[0].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array || !info[1].IsString())
+        throw Napi::TypeError::New(env, "sweepLog(salt: Uint8Array, text: string)");
+    auto salt = info[0].As<Napi::Uint8Array>();
+    std::vector<std::byte> bytes(
+            reinterpret_cast<const std::byte*>(salt.Data()),
+            reinterpret_cast<const std::byte*>(salt.Data()) + salt.ElementLength());
+    try {
+        session_bridge::LogSweeper sweeper{std::move(bytes)};
+        return Napi::String::New(env, sweeper.sweep(info[1].As<Napi::String>().Utf8Value()));
+    } catch (const std::invalid_argument& e) {
+        throw Napi::TypeError::New(env, e.what());
+    }
+}
+
+/// `formatLogPrefix(wallMs, uptimeMs, level, category, op?) -> string`, for the same reason.
+Napi::Value FormatLogPrefix(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 4 || !info[0].IsNumber() || !info[1].IsNumber() || !info[2].IsString() ||
+        !info[3].IsString())
+        throw Napi::TypeError::New(
+                env, "formatLogPrefix(wallMs, uptimeMs, level, category, op?: string)");
+    std::string op = info.Length() > 4 && info[4].IsString() ? info[4].As<Napi::String>().Utf8Value()
+                                                            : std::string{};
+    return Napi::String::New(
+            env,
+            session_bridge::format_prefix(
+                    info[0].As<Napi::Number>().Int64Value(),
+                    info[1].As<Napi::Number>().Int64Value(),
+                    info[2].As<Napi::String>().Utf8Value(),
+                    info[3].As<Napi::String>().Utf8Value(),
+                    op));
+}
+
+/// `escapeLogMessage(text) -> string`, for the same reason.
+Napi::Value EscapeLogMessage(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString())
+        throw Napi::TypeError::New(env, "escapeLogMessage(text: string)");
+    return Napi::String::New(
+            env, session_bridge::escape_message(info[0].As<Napi::String>().Utf8Value()));
+}
+
+/// A string property, or nullopt where it is absent or undefined.
+std::optional<std::string> optional_string(const Napi::Object& from, const char* key) {
+    auto value = from.Get(key);
+    if (value.IsUndefined() || value.IsNull())
+        return std::nullopt;
+    return value.As<Napi::String>().Utf8Value();
+}
+
+/// `notificationText({ kind, sender?, body?, attachments, words }) -> { title, body }`, the shim's
+/// rules, which the phones' notifications are written by. Desktop writes its own in TypeScript;
+/// this holds the two to the same vectors.
+Napi::Value NotificationText(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsObject())
+        throw Napi::TypeError::New(env, "notificationText(notification)");
+    auto n = info[0].As<Napi::Object>();
+    auto w = n.Get("words").As<Napi::Object>();
+    session_bridge::NotificationWords words{
+            w.Get("appName").As<Napi::String>().Utf8Value(),
+            w.Get("generic").As<Napi::String>().Utf8Value(),
+            w.Get("request").As<Napi::String>().Utf8Value(),
+            w.Get("attachments").As<Napi::String>().Utf8Value(),
+            optional_string(w, "attachment")};
+    auto text = session_bridge::notification_text(
+            n.Get("kind").As<Napi::String>().Utf8Value(),
+            optional_string(n, "sender"),
+            optional_string(n, "body"),
+            n.Get("attachments").As<Napi::Number>().Int32Value(),
+            words);
+    Napi::Object result = Napi::Object::New(env);
+    result.Set("title", text.title);
+    result.Set("body", text.body);
+    return result;
+}
+
+/// `catalogueCode(language, region, script, codes) -> string | null`, the shim's matching.
+Napi::Value CatalogueCode(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 4 || !info[0].IsString() || !info[1].IsString() || !info[2].IsString() ||
+        !info[3].IsArray())
+        throw Napi::TypeError::New(env, "catalogueCode(language, region, script, codes)");
+    auto list = info[3].As<Napi::Array>();
+    std::vector<std::string> codes;
+    for (uint32_t i = 0; i < list.Length(); ++i)
+        codes.push_back(list.Get(i).As<Napi::String>().Utf8Value());
+    auto code = session_bridge::catalogue_code(
+            info[0].As<Napi::String>().Utf8Value(),
+            info[1].As<Napi::String>().Utf8Value(),
+            info[2].As<Napi::String>().Utf8Value(),
+            codes);
+    if (!code)
+        return env.Null();
+    return Napi::String::New(env, *code);
+}
+
 }  // namespace
 
 static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
+    exports.Set("notificationText", Napi::Function::New<NotificationText>(env, "notificationText"));
+    exports.Set("catalogueCode", Napi::Function::New<CatalogueCode>(env, "catalogueCode"));
     exports.Set("parseMediaUrl", Napi::Function::New<ParseMediaUrl>(env, "parseMediaUrl"));
     exports.Set(
             "servableContentType",
             Napi::Function::New<ServableContentType>(env, "servableContentType"));
     exports.Set("planDecode", Napi::Function::New<PlanDecode>(env, "planDecode"));
+    exports.Set("sweepLog", Napi::Function::New<SweepLog>(env, "sweepLog"));
+    exports.Set("formatLogPrefix", Napi::Function::New<FormatLogPrefix>(env, "formatLogPrefix"));
+    exports.Set("escapeLogMessage", Napi::Function::New<EscapeLogMessage>(env, "escapeLogMessage"));
     return SessionBridge::Init(env, exports);
 }
 

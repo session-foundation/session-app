@@ -149,7 +149,38 @@ const handlers: { [K in Command['type']]: Handler<K> } = {
     type: 'networkStatus',
     status: await client.getNetworkStatus(),
   }),
-  setPushToken: () => unsupported('setPushToken'),
+  setPushToken: async (client, cmd) => ({
+    type: 'bool',
+    value: await client.setPushToken(cmd.service, cmd.token, cmd.force),
+  }),
+  setReceiving: async (client, cmd) => {
+    await client.setReceiving(cmd.on)
+    return empty
+  },
+  clearPushToken: async (client) => {
+    await client.clearPushToken()
+    return empty
+  },
+  getNotificationContent: async (client) => ({
+    type: 'notificationContent',
+    content: await client.getNotificationContent(),
+  }),
+  setNotificationContent: async (client, cmd) => {
+    await client.setNotificationContent(cmd.content)
+    return empty
+  },
+  setNotificationYou: async (client, cmd) => {
+    await client.setNotificationYou(cmd.you)
+    return empty
+  },
+  getNotificationSound: async (client) => ({
+    type: 'notificationSound',
+    sound: await client.getNotificationSound(),
+  }),
+  setNotificationSound: async (client, cmd) => {
+    await client.setNotificationSound(cmd.sound)
+    return empty
+  },
   handlePushPayload: () => unsupported('handlePushPayload'),
 
   getConversations: async (client) => ({
@@ -174,6 +205,14 @@ const handlers: { [K in Command['type']]: Handler<K> } = {
   },
   setPollInterval: async (client, cmd) => {
     await client.setPollInterval(cmd.intervalMs)
+    return empty
+  },
+  closeClient: async (client, cmd) => ({
+    type: 'clientClosed',
+    ...(await client.closeClient(cmd.waitMs)),
+  }),
+  reopenClient: async (client) => {
+    await client.reopenClient()
     return empty
   },
   setBlocked: async (client, cmd) => {

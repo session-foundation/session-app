@@ -3,6 +3,7 @@ import {
   memoryPorts,
   resolveBuildVariant,
   setPorts,
+  type DeliveryModeOffer,
   type MediaPort,
 } from '@session/app'
 import { mediaUrl } from '@session/app/mediaUrl'
@@ -16,15 +17,25 @@ import { AppState, Linking, Platform, Share } from 'react-native'
 
 import { exportFiles, sweepStagedExports } from './files'
 import { flagOverride } from './flagOverrides'
-import { endingRun, logDirectory, logFiles, logWriter, lowPowerRows, osName } from './logs'
+import {
+  endingRun,
+  extensionRuns,
+  logDirectory,
+  logFiles,
+  logWriter,
+  lowPowerRows,
+  osName,
+} from './logs'
 import { pickers } from './pickers'
+import { notificationSettings } from './notificationSettings'
+import { pushTokens } from './pushTokens'
 import { restartProcess, terminateProcess } from './processExit'
 import { SessionLogs } from './sessionLogs'
 import { attachmentsBytes, databaseSizes } from './storageSizes'
 import { readDatabaseKey, writeDatabaseKey } from './storage/databaseKey'
 import { SecureScreen } from './secureScreen'
 import { plainPath } from './storage/layout'
-import { exportsDirectory, File } from './storage/roots'
+import { exportsDirectory, File, pushInstallMarker } from './storage/roots'
 import { sweepStaged } from './storage/staging'
 
 /** The name the share sheet offers for a QR code. */
@@ -97,7 +108,7 @@ async function diagnosticsSnapshot(): Promise<DiagnosticsSnapshot> {
     },
     networkType: null,
     // What the notifications port says, which is what the app will actually do.
-    notifications: 'no push service in this build',
+    notifications: pushTokens === null ? 'no push service in this build' : 'push service available',
     // Capitalised like every other label in the header; the native modules name them in lower case.
     ...(native === undefined
       ? {}
@@ -112,6 +123,37 @@ async function diagnosticsSnapshot(): Promise<DiagnosticsSnapshot> {
       freeBytes: native?.freeBytes ?? null,
     },
   }
+}
+
+/**
+ * The delivery modes this build offers. Always connected is Android's: iOS lets no app keep a
+ * connection open in the background.
+ *
+ * Instant needs a token source, which exists only where the build registered a push service with
+ * the device at startup -- on Android, also a device that has that service (Play Services or
+ * microG, HMS Core). Without one it is the build's doing when the variant names no push service,
+ * and the device's when it does.
+ */
+function deliveryModes(): DeliveryModeOffer[] {
+  const instant: DeliveryModeOffer = {
+    mode: 'instant',
+    // The network first: off mainnet there is nothing to subscribe to, whatever the device has.
+    unavailable:
+      parseNetworkName(process.env['EXPO_PUBLIC_SESSION_NETID']) !== 'mainnet'
+        ? 'network'
+        : pushTokens !== null
+          ? null
+          : VARIANT_TRAITS[VARIANT].pushService === null
+            ? 'build'
+            : 'device',
+  }
+  const background: DeliveryModeOffer[] = [
+    { mode: 'periodic', unavailable: null },
+    { mode: 'while-open', unavailable: null },
+  ]
+  return Platform.OS === 'android'
+    ? [instant, { mode: 'always-connected', unavailable: null }, ...background]
+    : [instant, ...background]
 }
 
 /**
@@ -143,18 +185,11 @@ const ports = memoryPorts({
     // notification delivery something to choose rather than something that just happens. True on
     // a tablet as well as a phone: it is the OS that decides this, not the screen size.
     notificationModesApply: true,
-    // TODO: true only when all three hold, which no build trait alone can say:
-    // - the variant names a push service (`VARIANT_TRAITS[VARIANT].pushService`);
-    // - registration with that service exists, which it does not yet;
-    // - on Android, the device has that service: Google Play Services (or microG) for Google's,
-    //   HMS Core for Huawei's. Asked at runtime, since a sideloaded or F-Droid install may lack it.
-    // Saying true before then would offer a mode that silently never delivers.
-    fastModeAvailable: false,
+    pushTokens,
+    pushInstallMarker,
+    ...notificationSettings,
+    deliveryModes: deliveryModes(),
     pushService: VARIANT_TRAITS[VARIANT].pushService,
-    requestPermission: () => Promise.resolve(true),
-    show: () => Promise.resolve(),
-    onTap: () => () => undefined,
-    setBadgeCount: () => Promise.resolve(),
   },
   build: {
     // The version app.json gives the build, which is what the stores and the OS know it as.
@@ -220,6 +255,7 @@ const ports = memoryPorts({
       await writer.flush()
       return writer.files()
     },
+    extensionRuns: Platform.OS === 'ios' ? extensionRuns : null,
     span: (first, last) => logSpan(logFiles, first, last),
     /**
      * Compressed natively into the storage module's exports directory, then shared, as the legacy

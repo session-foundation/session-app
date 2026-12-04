@@ -324,6 +324,36 @@ describeAddon('addon', () => {
     expect(settled.some((outcome) => outcome.status === 'rejected')).toBe(true)
   })
 
+  it('settles every media fetch asked around a close for the background', async () => {
+    const { source, client, picture, unhashed } = await harness.withAttachments()
+    if (client === undefined) throw new Error('the harness gave no client')
+    // Every kind, asked before and after the close begins. One the Client still had queued when
+    // the close destroyed it is answered by the close; the window is too narrow to hit on demand,
+    // so this holds the settling rather than reproducing the drop.
+    const ask = (): Promise<unknown>[] => [
+      source.fetchThumbhash(picture),
+      source.fetchMedia(picture),
+      source.fetchThumbnail(unhashed),
+      source.fetchRendition(unhashed),
+    ]
+    const before = Array.from({ length: 25 }).flatMap(ask)
+    const closing = client.closeClient(0)
+    const settling = Promise.allSettled([...before, ...Array.from({ length: 25 }).flatMap(ask)])
+    expect((await closing).closed).toBe(true)
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settled = await Promise.race([
+      settling,
+      new Promise<'unanswered'>((resolve) => {
+        timer = setTimeout(() => resolve('unanswered'), 10_000)
+      }),
+    ])
+    clearTimeout(timer)
+    expect(settled).not.toBe('unanswered')
+    await client.reopenClient()
+    expect((await source.fetchThumbhash(picture)).width).toBeGreaterThan(0)
+  })
+
   runMediaSourceContract(
     harness,
     { describe, it, expect },

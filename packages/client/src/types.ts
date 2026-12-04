@@ -26,6 +26,9 @@ import type {
   NetworkStatus,
   OutgoingAttachment,
   PixelSize,
+  NotificationContent,
+  NotificationSound,
+  PushService,
   Request,
   RouterKind,
   SeedNode,
@@ -34,6 +37,16 @@ import type {
 } from '@session/bridge-types'
 
 export type Unsubscribe = () => void
+
+/** How `closeClient` went: see the `clientClosed` result in the protocol. */
+export interface ClientClosed {
+  /** False when `reopenClient` cancelled the close while it waited. */
+  closed: boolean
+  waitedMs: number
+  closeMs: number
+  /** Outbound work still in flight when the Client went: it comes back interrupted. */
+  outboundBusy: boolean
+}
 
 /** Everything a network needs, so that attaching one is a single decision. */
 export interface NetworkAttachment {
@@ -145,6 +158,45 @@ export interface SessionClient {
    * argument.
    */
   setPollInterval(intervalMs: number): Promise<void>
+  /**
+   * Closes the database before the OS suspends the process, once nothing is outbound or after
+   * `waitMs`. While it waits the client works as before and `reopenClient` cancels it; once
+   * closed, every request but `reopenClient` is refused. For iOS: see `closeClient` in the
+   * protocol.
+   */
+  closeClient(waitMs: number): Promise<ClientClosed>
+  /** Cancels a waiting `closeClient`, or builds the Client again once it has closed. */
+  reopenClient(): Promise<void>
+  /**
+   * Stops or restarts fetching new messages; sends carry on. For iOS, while the notification
+   * extension receives. See `setReceiving` in the protocol.
+   */
+  setReceiving(on: boolean): Promise<void>
+  /**
+   * Subscribes this device to pushes through `service` with the token it issued, or renews the
+   * subscription. True when a request went out, false when the stored one already matched and was
+   * recent. With `force`, sent whatever is stored. Refused without a network or an account. See
+   * `setPushToken` in the protocol.
+   */
+  setPushToken(service: PushService, token: string, force?: boolean): Promise<boolean>
+  /** Removes this device's push subscription, if it has one. */
+  clearPushToken(): Promise<void>
+  /**
+   * What notifications on this device show; `nameAndContent` until somebody chooses. Refused
+   * without an account.
+   */
+  getNotificationContent(): Promise<NotificationContent>
+  /** Stores what notifications on this device show. Refused without an account. */
+  setNotificationContent(content: NotificationContent): Promise<void>
+  /**
+   * The sound iOS notifications on this device play; `note` until somebody chooses. Refused without
+   * an account.
+   */
+  getNotificationSound(): Promise<NotificationSound>
+  /** Stores the sound iOS notifications play. Refused without an account. */
+  setNotificationSound(sound: NotificationSound): Promise<void>
+  /** The person's word for themselves, which a mention of them becomes in a notification. */
+  setNotificationYou(you: string): Promise<void>
 
   getConversations(): Promise<Conversation[]>
   getMessageRequests(): Promise<Conversation[]>

@@ -54,6 +54,12 @@ export type {
   PathDestination,
   PathHop,
   PixelSize,
+  NotificationContent,
+  NotificationSound,
+  IncomingNotification,
+  IncomingNotificationKind,
+  NotificationAttachment,
+  PushService,
   QuotedMessage,
   Reply,
   Request,
@@ -66,11 +72,12 @@ export type {
   TransferProgress,
   WithAttachmentRef,
 } from '@session/bridge-types'
-export { BridgeClosedError, SessionClientError } from './errors'
+export { BridgeClosedError, CLIENT_CLOSED, SessionClientError } from './errors'
 export type {
   AttachmentMedia,
   AttachmentThumbhash,
   BridgeTransport,
+  ClientClosed,
   DecodePlan,
   DecodePlanner,
   MediaSource,

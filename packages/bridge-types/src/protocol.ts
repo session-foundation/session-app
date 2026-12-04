@@ -8,12 +8,16 @@ import type {
   ConversationId,
   ConversationList,
   Deletion,
+  IncomingNotification,
   ListPlacement,
   Message,
   MessageCursor,
   NetworkPaths,
   NetworkStatus,
   OutgoingAttachment,
+  NotificationContent,
+  NotificationSound,
+  PushService,
   SendPlan,
 } from './domain'
 import type { FileServerConfig, RouterKind, SeedNode } from './sessionBridgeOptions'
@@ -233,7 +237,72 @@ export type Command =
    * WorkManager job, iOS's BGAppRefreshTask and a push-triggered fetch all reduce to it.
    */
   | { type: 'pollOnce' }
-  | { type: 'setPushToken'; platform: string; token: string }
+  /**
+   * Closes the database before the OS suspends the process: destroys the Client once it has no
+   * outbound work left or after `waitMs`, whichever is first. Destroying it waits for whatever SQL
+   * Core is running, which is never interrupted: a statement that runs that long is a bug to find,
+   * and iOS's crash report for the kill is how it is found.
+   *
+   * For iOS, which kills a suspended app holding a lock on a file in its shared container
+   * (0xdead10cc), and the database is in the app group so the notification extension can open
+   * it. While it waits, the Client works as before and `reopenClient` cancels the close; once it is
+   * destroying, every request but `reopenClient` is refused at once rather than left waiting.
+   * Answers `clientClosed`.
+   */
+  | { type: 'closeClient'; waitMs: number }
+  /**
+   * Undoes `closeClient`: cancels it while it is still waiting for outbound work, or builds the
+   * Client again and attaches its network once it has closed. Answers `ok` when the Client is
+   * there again; nothing to do if it never closed.
+   */
+  | { type: 'reopenClient' }
+  /**
+   * Stops or restarts fetching new messages: no polling and no swarm subscription while off, and
+   * whatever the subscribed node still pushes is ignored, to be fetched by the first poll after
+   * receiving restarts. Sends and uploads carry on. For iOS, as the app leaves the screen, so that
+   * its notification extension receives meanwhile. Answers `ok`; refused while the Client is
+   * closed. A Client built again by `reopenClient` receives.
+   */
+  | { type: 'setReceiving'; on: boolean }
+  /**
+   * Subscribes this device to pushes for the account through `service`, or renews or changes its
+   * subscription; `token` is what the service issued (an APNs token in hex, an FCM or Huawei token
+   * as given). Sends only when needed: nothing is sent when the stored subscription already
+   * matches and is under a day old, so this is cheap to call on every launch. A changed token
+   * unsubscribes the old one too.
+   *
+   * Answers `bool`: true when a request went out and was accepted, false when nothing needed
+   * sending. Refused without a network or an account.
+   *
+   * `force` sends whatever is stored. A reinstall on iOS can keep the database, which lives in the
+   * app group, while the push server has dropped the subscription; the stored one then matches
+   * and nothing would be sent for up to a day.
+   */
+  | { type: 'setPushToken'; service: PushService; token: string; force?: boolean }
+  /**
+   * Removes this device's push subscription, as when somebody leaves Instant. Answers `ok`
+   * once the push server has accepted the removal, or at once when there was none to remove.
+   */
+  | { type: 'clearPushToken' }
+  /**
+   * What notifications on this device show. Answers `notificationContent`; `nameAndContent` until
+   * somebody chooses. Refused without an account, whose local settings hold it.
+   */
+  | { type: 'getNotificationContent' }
+  /** Stores what notifications on this device show. Answers `ok`. Refused without an account. */
+  | { type: 'setNotificationContent'; content: NotificationContent }
+  /**
+   * The sound iOS notifications on this device play. Answers `notificationSound`; `note` until
+   * somebody chooses, and for a stored sound this list does not have. Refused without an account.
+   */
+  | { type: 'getNotificationSound' }
+  /** Stores the sound iOS notifications play. Answers `ok`. Refused without an account. */
+  | { type: 'setNotificationSound'; sound: NotificationSound }
+  /**
+   * The person's own word for themselves, in their language (`You` in English), which a mention of
+   * them becomes in a notification's body. Answers `ok`. Until it is set, `You`.
+   */
+  | { type: 'setNotificationYou'; you: string }
   /**
    * Interpret a push payload far enough to notify. Answering from the payload alone matters on
    * iOS, where the notification service extension runs while the app holds the database.
@@ -447,6 +516,21 @@ export type Result =
   | { type: 'hex'; hex: string }
   | { type: 'pref'; value?: string }
   | { type: 'bool'; value: boolean }
+  | { type: 'notificationContent'; content: NotificationContent }
+  | { type: 'notificationSound'; sound: NotificationSound }
+  /**
+   * How `closeClient` went. `closed` is false when `reopenClient` cancelled it while it waited.
+   * `waitedMs` is how long it waited for outbound work, `closeMs` how long destroying the Client
+   * took, and `outboundBusy` whether outbound work was still in flight when it did: a send that
+   * will show as interrupted when the Client is back.
+   */
+  | {
+      type: 'clientClosed'
+      closed: boolean
+      waitedMs: number
+      closeMs: number
+      outboundBusy: boolean
+    }
   /** The answer to a seed read once the recovery password is hidden: see `hideRecoveryPassword`. */
   | { type: 'seedHidden' }
   /**
@@ -513,6 +597,24 @@ export type SessionEvent =
    * and when what this device holds of one of that message's attachments changes.
    */
   | { type: 'messages-added'; messages: Message[] }
+  /**
+   * A message arrived while the app runs that libsession says to notify about: see
+   * `IncomingNotification`. Not for messages from before this device first had the account, so
+   * the history a restore fetches is never announced; a message arriving late, from a slow or
+   * retried send, still is. After the `messages-added` that carried it.
+   */
+  | { type: 'notification'; notification: IncomingNotification }
+  /**
+   * Notifications posted earlier, by this process or a push, whose messages have since been read
+   * or deleted, here or on another device: take them down. Each id is reported once.
+   */
+  | { type: 'notifications-stale'; ids: string[] }
+  /**
+   * The count an app icon shows: unread messages, each message request counted once, leaving out
+   * muted and blocked conversations. Sent each time it changes, the first time once messages arrive
+   * or are read.
+   */
+  | { type: 'badge'; count: number }
   | { type: 'messages-updated'; messages: Message[] }
   | { type: 'history-replaced'; conversationId: ConversationId }
   /**

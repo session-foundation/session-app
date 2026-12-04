@@ -56,6 +56,7 @@ if(SESSION_BRIDGE_LIBSESSION_BUNDLE)
     endif()
     add_library(libsession::client ALIAS session-libsession-prebuilt)
     add_library(libsession::protos ALIAS session-libsession-prebuilt)
+    add_library(libsession::push ALIAS session-libsession-prebuilt)
 elseif(NOT TARGET libsession::client)
     # Stand-alone build, for compiling the shim on its own.
     add_subdirectory(${SESSION_BRIDGE_LIBSESSION} libsession-util)
@@ -86,9 +87,15 @@ endfunction()
 add_library(session-bridge-core STATIC
     src/client_bridge.cpp
     src/convert.cpp
+    src/database_header.cpp
     src/decode_plan.cpp
     src/mark_downloaded.cpp
+    src/log_sweep.cpp
     src/media_url.cpp
+    src/notification_sound.cpp
+    src/notification_text.cpp
+    src/push_handler.cpp
+    src/run_log.cpp
     src/staged_thumbnails.cpp
     src/utf8_path.cpp
     src/worker.cpp)
@@ -97,7 +104,7 @@ target_include_directories(session-bridge-core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(session-bridge-core PUBLIC libsession::client)
+target_link_libraries(session-bridge-core PUBLIC libsession::client libsession::push)
 
 # What `mark_downloaded` sets the quarantine property through. macOS only: iOS has no Gatekeeper.
 if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
