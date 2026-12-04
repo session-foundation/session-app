@@ -4,6 +4,7 @@ import {
   DeveloperRestartBanner,
   DesktopNotificationsContent,
   DeveloperSettingsContent,
+  DisplayNameEditorPreview,
   KeyboardShortcutsPage,
   MessageDeliveryContent,
   MobileNotificationsContent,
@@ -285,20 +286,52 @@ export const SETTINGS_SCENARIOS: readonly AnyStory[] = [
     render: ({ names }) => <KeyboardShortcutsPage names={names} />,
   }),
   // The top of Settings in each of its three states, since the badges and the picture cannot be
-  // pressed here. The code's colours swap with the theme; a right-to-left page moves the badges
-  // to the other corner.
-  defineStory<{ view: 'avatar' | 'enlargedAvatar' | 'qr' }>({
+  // pressed here, and an account with no name yet, which offers to set one. The code's colours
+  // swap with the theme; a right-to-left page moves the badges to the other corner.
+  defineStory<{ view: 'avatar' | 'enlargedAvatar' | 'qr'; name: string }>({
     component: 'settings',
     story: 'accountHeader',
     width: SECTION_WIDTH,
     sensitive: { rtl: true, theme: true },
     variants: {
-      avatar: { view: 'avatar' },
-      enlarged: { view: 'enlargedAvatar' },
-      qr: { view: 'qr' },
+      avatar: { view: 'avatar', name: 'Alice' },
+      enlarged: { view: 'enlargedAvatar', name: 'Alice' },
+      qr: { view: 'qr', name: 'Alice' },
+      'no name': { view: 'avatar', name: '' },
     },
-    render: ({ view }) => (
-      <AccountHeader sessionId={CATALOG_ACCOUNT_ID} name="Alice" initialView={view} />
+    render: ({ view, name }) => (
+      <AccountHeader
+        sessionId={CATALOG_ACCOUNT_ID}
+        name={name}
+        onEditName={noop}
+        initialView={view}
+      />
+    ),
+  }),
+  // The display name editor as it opens, once the name has changed, emptied, past the limit by
+  // one, refused by the bridge, and while it saves. The limit is 35 characters, so the long name
+  // is 36.
+  defineStory<{ typed: string; refused?: boolean; saving?: boolean }>({
+    component: 'settings',
+    story: 'displayNameEditor',
+    width: SECTION_WIDTH,
+    sensitive: { rtl: true, theme: true },
+    variants: {
+      unchanged: { typed: 'Alice' },
+      changed: { typed: 'Alicia' },
+      emptied: { typed: '' },
+      'too long': { typed: 'Alexandra Wilhelmina Montgomery-Hart' },
+      refused: { typed: 'Alicia', refused: true },
+      saving: { typed: 'Alicia', saving: true },
+    },
+    render: ({ typed, refused, saving }) => (
+      <DisplayNameEditorPreview
+        sessionId={CATALOG_ACCOUNT_ID}
+        savedName="Alice"
+        typed={typed}
+        refused={refused}
+        saving={saving}
+      />
     ),
   }),
   // Fixed states rather than the build's flags, which move with the environment the catalog was

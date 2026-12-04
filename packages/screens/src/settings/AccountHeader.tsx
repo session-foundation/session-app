@@ -95,22 +95,58 @@ function SwapBadge({
   )
 }
 
+/** A name to press where there is an editor to open, and to read where there is not. */
+function DisplayName({ name, onEdit }: { name: string; onEdit: (() => void) | undefined }) {
+  // An account restored before its name arrived has none yet; the press is how it gets one.
+  const label =
+    name === '' ? (
+      <Text size="$title" tone="secondary" maxFontSizeMultiplier={LABEL_MAX_SCALE}>
+        {tr('displayNameSet')}
+      </Text>
+    ) : (
+      <Text
+        size="$headingLarge"
+        weight="bold"
+        textAlign="center"
+        maxFontSizeMultiplier={LABEL_MAX_SCALE}
+        testID={ELEMENT.settings.displayName}
+      >
+        {name}
+      </Text>
+    )
+  if (onEdit === undefined) return name === '' ? null : label
+  return (
+    <PressArea
+      // The editor's own title: what pressing the name opens.
+      accessibilityLabel={tr('updateProfileInformation')}
+      testID={ELEMENT.settings.editDisplayName}
+      onPress={onEdit}
+    >
+      {() => <YStack $platform-web={{ cursor: 'pointer' }}>{label}</YStack>}
+    </PressArea>
+  )
+}
+
 /**
  * The account, above the rows: its display picture, or the QR code of its Account ID in the
  * picture's place, then the name and the ID. The ID is what someone needs to message this account,
  * so it wraps rather than truncates, with a copy control beside it; on desktop the ID copies when
  * pressed too.
  *
- * The name goes while the code shows: the code stands for the ID, which stays. The picture keeps
+ * The name goes while the code shows: the code stands for the ID, which stays. Pressing the name
+ * opens its editor, as the legacy clients do. The picture keeps
  * its size across a trip to the code and back.
  */
 export function AccountHeader({
   sessionId,
   name,
+  onEditName,
   initialView = 'avatar',
 }: {
   sessionId: string
   name: string
+  /** Opens the display name editor. Without it the name is only read. */
+  onEditName?: (() => void) | undefined
   /** Which the header opens on. For the catalog, which has no press to get to the other two. */
   initialView?: AccountHeaderView | undefined
 }) {
@@ -192,16 +228,7 @@ export function AccountHeader({
           </YStack>
         </YStack>
       )}
-      {name === '' || showingQr ? null : (
-        <Text
-          size="$headingLarge"
-          weight="bold"
-          maxFontSizeMultiplier={LABEL_MAX_SCALE}
-          testID={ELEMENT.settings.displayName}
-        >
-          {name}
-        </Text>
-      )}
+      {showingQr ? null : <DisplayName name={name} onEdit={onEditName} />}
       <AccountIdPill />
       <AccountIdControls sessionId={sessionId} />
     </YStack>

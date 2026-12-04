@@ -1,16 +1,11 @@
 import { tr } from '@session/localization'
 import { ELEMENT } from '@session/test-ids'
-import { Button, InputField, type InputFieldHandle, Text } from '@session/ui'
+import { Button, type InputFieldHandle } from '@session/ui'
 import { useRef, useState } from 'react'
 
-import { displayNameAsStored, displayNameProblem, displayNameRemaining } from './displayName'
+import { displayNameProblem } from '../displayName'
+import { DisplayNameField } from '../DisplayNameField'
 import { OnboardingStep } from './OnboardingStep'
-
-/** How close to the limit before the count is worth showing. */
-const COUNTER_THRESHOLD = 10
-
-/** Room reserved inside the field for the count, so the text never runs under it. */
-const COUNTER_WIDTH = 44
 
 interface PickDisplayNameScreenProps {
   /**
@@ -33,12 +28,7 @@ interface PickDisplayNameScreenProps {
 /**
  * Naming the account.
  *
- * The error behaviour is `InputField`'s, shared with every other field that can be refused.
- *
- * **Too long is the exception: checked as it is typed, not on submit.** The legacy client validates
- * live, and the counter is why it is worth keeping -- it goes negative past the limit, which says
- * how far over but not what being over costs. The message is what gives the number meaning, so the
- * two arrive and leave together.
+ * The field and its checks are `DisplayNameField`'s, shared with the editor in Settings.
  */
 export function PickDisplayNameScreen({
   afterFailedRestore,
@@ -51,8 +41,7 @@ export function PickDisplayNameScreen({
   const [name, setName] = useState(initialName)
   const field = useRef<InputFieldHandle>(null)
 
-  const remaining = displayNameRemaining(name)
-  const tooLong = remaining < 0
+  const tooLong = displayNameProblem(name) === 'tooLong'
 
   return (
     <OnboardingStep
@@ -81,51 +70,20 @@ export function PickDisplayNameScreen({
         </Button>
       }
     >
-      <InputField
+      <DisplayNameField
         ref={field}
         value={name}
         onChangeText={setName}
-        // Checked live, as the client's own check leaves it: the message is what gives the counter
-        // beside it its meaning, so the two arrive together.
-        validate={(next) =>
-          displayNameProblem(next) === 'tooLong' ? tr('displayNameErrorDescriptionShorter') : null
-        }
-        validateOn="change"
         // The bridge declining is not a complaint about the name: it may be perfectly good and the
         // account simply could not be made.
         error={refused ? tr('errorGeneric') : null}
-        reserveErrorSpace
-        errorTestID={ELEMENT.onboarding.displayNameError}
-        placeholder={tr('displayNameEnter')}
-        autoCapitalize="words"
         autoFocus
-        onSubmit={(typed) => {
-          // The return key refuses what the disabled Continue refuses. The field's own check is
-          // live, and an empty field has nothing to say while it is being filled in.
-          if (displayNameProblem(typed) === 'empty') return
-          // Edges taken off and nothing else: see `displayNameAsStored`, and `displayName.ts` for
-          // why the characters between them are left exactly as typed.
-          onContinue(displayNameAsStored(typed))
+        onSubmit={onContinue}
+        testIDs={{
+          input: ELEMENT.onboarding.displayNameInput,
+          error: ELEMENT.onboarding.displayNameError,
+          counter: ELEMENT.onboarding.displayNameCounter,
         }}
-        testID={ELEMENT.onboarding.displayNameInput}
-        endWidth={remaining <= COUNTER_THRESHOLD ? COUNTER_WIDTH : 0}
-        /* Inside the field, which is where the desktop client puts the message composer's count.
-           A bare number: a count rather than copy, so it needs no string in the catalogue and
-           reads the same in every language. It shows only near the limit and goes negative to say
-           how far over. */
-        end={
-          remaining <= COUNTER_THRESHOLD ? (
-            <Text
-              tone={tooLong ? 'danger' : 'secondary'}
-              size="$label"
-              fontVariant={['tabular-nums']}
-              userSelect="none"
-              testID={ELEMENT.onboarding.displayNameCounter}
-            >
-              {remaining}
-            </Text>
-          ) : undefined
-        }
       />
     </OnboardingStep>
   )
