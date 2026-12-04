@@ -309,6 +309,36 @@ describe('the recovery password', () => {
   })
 })
 
+describe('renaming the account', () => {
+  function alice() {
+    const { clients } = friends(['Alice', 'Bob'])
+    const client = clients['Alice']
+    if (!client) throw new Error('fixture did not produce a client')
+    return { client, store: createSessionStore(client) }
+  }
+
+  it('shows the new name at once and stores it in the account', async () => {
+    const { client, store } = alice()
+    await store.actions.hydrate()
+
+    await store.actions.renameAccount('Alicia')
+
+    expect(store.getState().account?.displayName).toBe('Alicia')
+    expect((await client.getAccountInfo()).displayName).toBe('Alicia')
+  })
+
+  it('keeps the old name and rejects when the rename is refused', async () => {
+    const { client, store } = alice()
+    await store.actions.hydrate()
+    const before = store.getState().account?.displayName
+    client.setDisplayName = () => Promise.reject(new Error('refused'))
+
+    await expect(store.actions.renameAccount('Alicia')).rejects.toThrow('refused')
+
+    expect(store.getState().account?.displayName).toBe(before)
+  })
+})
+
 describe('hydrating with a cache limit', () => {
   it('hands the limit to libsession', async () => {
     const { clients } = friends(['Alice', 'Bob'])

@@ -106,7 +106,7 @@ export {
   type QuotedMessage,
   type QuoteLabels,
 } from './quotePreview'
-export { Modal } from './Modal'
+export { AlertBox, Modal } from './Modal'
 /** What a row of small controls grows to on touch, and 0 with a pointer. */
 export { ROW_TOUCH_TARGET } from './rowTouchTarget'
 export { Sheet, SheetSurface } from './Sheet'

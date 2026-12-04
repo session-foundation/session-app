@@ -304,6 +304,15 @@ export interface SessionActions {
    */
   setDisplayName: (name: string) => Promise<void>
   /**
+   * Renames an account that already has one, from Settings.
+   *
+   * The name is written into the account rather than read back: a re-read could fail after the
+   * rename has landed, and the editor would then report a failure for a name that was saved, and
+   * `hydrate` would refetch every conversation for the sake of one field. The call refuses rather
+   * than stores anything different, so what was asked for is what was stored.
+   */
+  renameAccount: (name: string) => Promise<void>
+  /**
    * Opens the conversation with an account, creating it if this is the first contact.
    *
    * Returns the conversation id so the caller can navigate to it - which is the app's job, not
@@ -1261,6 +1270,21 @@ export function createSessionStore(
         await client.setDisplayName(name)
         await actions.hydrate()
       })
+    },
+
+    async renameAccount(name): Promise<void> {
+      try {
+        await client.setDisplayName(name)
+      } catch (error) {
+        log(
+          'error',
+          'session',
+          `renameAccount failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        throw error
+      }
+      const { account } = store.getState()
+      if (account !== null) store.setState({ account: { ...account, displayName: name } })
     },
 
     dispose(): void {

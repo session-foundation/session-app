@@ -7,6 +7,7 @@ import { useThemeIsDark } from './UIProvider'
 import { Button } from './Button'
 import { LABEL_MAX_SCALE } from './fontScaleCaps'
 import { Icon } from './Icon'
+import { useKeyboardHeight } from './keyboardHeight'
 import { Text } from './Text'
 import { logical } from './logicalEdges'
 import { ACTION_HEIGHT } from './modalPanelMetrics'
@@ -93,11 +94,15 @@ const BODY_GAP = { gap: CONTENT_GAP } as const
 const BODY_SCROLL = { flexGrow: 0, flexShrink: 1 } as const
 
 /**
- * Where an alert sits: centred, clear of the notch, the home indicator and the rounded corners,
- * with a margin of its own inside them.
+ * Where an alert sits: centred, clear of the notch, the home indicator, the rounded corners and
+ * the keyboard, with a margin of its own inside them.
  *
  * The box is capped at this frame's height, so the frame has to stop at the hardware's edges: a
  * frame that ran under them let a long dialog put its title and close control under the notch.
+ *
+ * **The keyboard is one of those edges.** An alert with a field in it is centred in the whole
+ * window otherwise, and on a phone the keyboard covers its actions. The larger of the keyboard and
+ * the bottom inset, never the sum: with a keyboard up the home indicator is over the keyboard.
  */
 export function AlertFrame({
   children,
@@ -107,13 +112,14 @@ export function AlertFrame({
   pointerEvents: 'box-none' | 'none'
 }) {
   const insets = useScreenInsets()
+  const keyboard = useKeyboardHeight()
   return (
     <YStack
       fullscreen
       alignItems="center"
       justifyContent="center"
       paddingTop={insets.top + FRAME_MARGIN}
-      paddingBottom={insets.bottom + FRAME_MARGIN}
+      paddingBottom={Math.max(insets.bottom, keyboard) + FRAME_MARGIN}
       paddingLeft={insets.left + FRAME_MARGIN}
       paddingRight={insets.right + FRAME_MARGIN}
       pointerEvents={pointerEvents}
