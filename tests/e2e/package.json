@@ -7,6 +7,9 @@
   "imports": {
     "#catalog/*": [
       "./catalog/*.ts"
+    ],
+    "#harness/*": [
+      "./harness/*.ts"
     ]
   },
   "scripts": {
