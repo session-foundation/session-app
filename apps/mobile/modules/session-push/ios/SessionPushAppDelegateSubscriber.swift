@@ -52,8 +52,21 @@ public final class SessionPushAppDelegateSubscriber: ExpoAppDelegateSubscriber {
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
   static let shared = NotificationPresenter()
 
-  /// The conversation on screen, which gets no banner; see `AppGroup`.
-  var openConversation: String?
+  /// The conversation on screen, which gets no banner; see `AppGroup`. Opening one takes down its
+  /// notices that a reply did not go, as reading it would: the user is back at the reply box.
+  var openConversation: String? {
+    didSet {
+      guard let open = openConversation else { return }
+      let center = UNUserNotificationCenter.current()
+      center.getDeliveredNotifications { shown in
+        let notices = shown.filter {
+          $0.request.identifier.hasPrefix(Self.replyFailedPrefix)
+            && $0.request.content.threadIdentifier == open
+        }.map { $0.request.identifier }
+        if !notices.isEmpty { center.removeDeliveredNotifications(withIdentifiers: notices) }
+      }
+    }
+  }
   var soundWhenOpen = true
 
   /// Where a tap leads: a message's conversation, open on the message where it names one, or the
@@ -106,6 +119,8 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
 
   static let markReadAction = "session-mark-read"
   static let replyAction = "session-reply"
+  /// The start of the identifier of a notice saying a reply did not go.
+  static let replyFailedPrefix = "reply-failed-"
 
   /// Mark read and Reply on a message's notification, as legacy iOS has them, in the app's words.
   static func registerCategories() {
@@ -162,16 +177,19 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
       if done {
         center.removeDeliveredNotifications(withIdentifiers: [entry.action.notification])
       } else if entry.action.reply != nil {
-        // Under a name of its own, and with no message id: `takeDown`, which may still be removing
-        // what the action made stale, matches by both and would take this down with them.
+        // Under a name of its own, and with no notification id: `takeDown`, which may still be
+        // removing what the action made stale, matches by both and would take this down with them.
+        // A message's kind, so a tap opens the conversation; opening it takes this down.
         center.removeDeliveredNotifications(withIdentifiers: [entry.action.notification])
         let content = UNMutableNotificationContent()
         content.title = AppGroup.word("appName")
         content.body = AppGroup.word("replyFailed")
         content.threadIdentifier = entry.action.conversation
+        content.userInfo = [NotificationFields.kindKey: "message"]
         center.add(
           UNNotificationRequest(
-            identifier: "reply-failed-\(entry.action.token)", content: content, trigger: nil))
+            identifier: Self.replyFailedPrefix + entry.action.token, content: content,
+            trigger: nil))
       }
       entry.done()
       if entry.task != .invalid { UIApplication.shared.endBackgroundTask(entry.task) }
@@ -230,6 +248,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
       let newerUp = delivered.contains {
         $0.request.content.threadIdentifier == conversation && $0.date > answered.date
           && $0.request.identifier != answered.request.identifier
+          && !$0.request.identifier.hasPrefix(Self.replyFailedPrefix)
       }
       DispatchQueue.main.async {
         guard let self else {
