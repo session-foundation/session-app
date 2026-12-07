@@ -31,12 +31,19 @@ class SessionPushModule : Module() {
 
     /**
      * Asks to post notifications where Android needs asking (13 and later), and answers whether
-     * they may be posted. Android shows the question only while nothing has been decided.
+     * they may be posted. Asks only while nothing has been decided: Android would show the
+     * question a second time after one refusal, which the person has already answered.
      */
     AsyncFunction("requestPermission") { promise: Promise ->
       val context = appContext.reactContext ?: return@AsyncFunction promise.resolve(false)
       val manager = appContext.permissions
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || manager == null) {
+        return@AsyncFunction promise.resolve(DeviceSettings.notificationsAllowed(context))
+      }
+      // True only after a refusal that Android would still let us ask past.
+      val refusedOnce = appContext.currentActivity
+          ?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
+      if (refusedOnce) {
         return@AsyncFunction promise.resolve(DeviceSettings.notificationsAllowed(context))
       }
       manager.askForPermissions(

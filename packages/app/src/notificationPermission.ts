@@ -12,8 +12,8 @@ export interface NotificationPermissionDeps {
  * is first chosen, and again whenever the mode changes.
  *
  * Every mode shows notifications, not only Instant: Always connected, Periodic and Only while open
- * post them from the app itself. The OS asks the person only while nothing has been decided, so
- * asking again costs nothing once they have answered.
+ * post them from the app itself. `requestPermission` shows the question only while nothing has been
+ * decided, so asking again costs nothing once the person has answered.
  */
 export function followNotificationPermission(deps: NotificationPermissionDeps): () => void {
   const { store, requestPermission, log } = deps
