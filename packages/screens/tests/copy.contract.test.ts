@@ -227,6 +227,7 @@ describe('screen copy', () => {
       'deviceSettingsMessageRequestNotifications',
       'previewNotificationBody',
       'notificationSoundNames',
+      'pinConversationLimit',
     ])
   })
 })

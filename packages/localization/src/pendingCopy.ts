@@ -275,4 +275,10 @@ export const PENDING_COPY = {
     pulse: 'Pulse',
     synth: 'Synth',
   },
+  /**
+   * Why a conversation was not pinned. The catalogue's only words for the limit offer Session Pro,
+   * which the app cannot sell yet.
+   */
+  pinConversationLimit: (limit: number): string =>
+    `You can pin up to ${String(limit)} conversations. Unpin one to pin another.`,
 } as const
