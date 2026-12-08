@@ -26,6 +26,7 @@ import { useState } from 'react'
 
 import { PathPage } from '../path/PathPage'
 import { AccountHeader } from './AccountHeader'
+import { editDisplayName } from './editDisplayName'
 import { confirmLink } from './confirmLink'
 import { ConversationsPage } from './ConversationsPage'
 import { DeveloperSettingsPage, developerScreen } from './DeveloperSettingsPage'
@@ -301,7 +302,13 @@ export function SettingsRootPage() {
 
   return (
     <YStack paddingHorizontal="$md" paddingBottom="$md" gap="$lg">
-      <AccountHeader sessionId={sessionId} name={name} />
+      <AccountHeader
+        sessionId={sessionId}
+        name={name}
+        onEditName={() => {
+          editDisplayName(modals, { sessionId, name, rename: actions.renameAccount })
+        }}
+      />
       {groups.map((rows) => (
         <SettingsGroup key={rows[0]?.testID}>
           {rows.map((spec) =>

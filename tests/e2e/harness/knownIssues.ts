@@ -63,6 +63,14 @@ const KNOWN_ISSUES: Record<Audit, Readonly<Record<string, Known>>> = {
     'color-contrast rail-settings': "the rail's avatar, drawn by the same component: 2.3:1",
     'color-contrast conversation-header-avatar': "the conversation header's avatar: the same",
     'color-contrast settings-avatar': 'the avatar at the top of Settings: the same, 2.3:1',
+    'color-contrast settings-display-name-editor':
+      "the display name editor's avatar, drawn by the same component: 2.3:1",
+    'color-contrast settings-display-name-editor-cancel':
+      "the danger ink on the alert's surface, classic-light, as the settings row: 4.3:1",
+    'color-contrast settings-display-name-editor-input':
+      "the field's text turned danger on the alert's surface: the same",
+    'color-contrast settings-display-name-editor-error': 'its message: the same',
+    'color-contrast settings-display-name-editor-counter': 'its count past the limit: the same',
   },
   'showcase-desktop': {
     'color-contrast message-attachment-state':

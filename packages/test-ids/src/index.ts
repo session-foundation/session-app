@@ -135,6 +135,16 @@ export const ELEMENT = {
     themeOption: (name: string) => `settings-theme-${name}` as const,
     accentOption: (name: string) => `settings-accent-${name}` as const,
     displayName: 'settings-display-name',
+    /** The name in the header, pressed to open the display name editor. */
+    editDisplayName: 'settings-edit-display-name',
+    /** The Update Profile Information dialog and what is in it. */
+    displayNameEditor: 'settings-display-name-editor',
+    displayNameEditorInput: 'settings-display-name-editor-input',
+    displayNameEditorError: 'settings-display-name-editor-error',
+    displayNameEditorCounter: 'settings-display-name-editor-counter',
+    displayNameEditorClear: 'settings-display-name-editor-clear',
+    displayNameEditorSave: 'settings-display-name-editor-save',
+    displayNameEditorCancel: 'settings-display-name-editor-cancel',
     /** The account's display picture, which enlarges in place when pressed. */
     avatar: 'settings-avatar',
     /** The badge on the display picture that puts the account's QR code in its place. */

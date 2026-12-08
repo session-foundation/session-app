@@ -8,7 +8,7 @@ import {
   displayNameProblem,
   displayNameRemaining,
   utf8Length,
-} from '#src/onboarding/displayName'
+} from '#src/displayName'
 
 /**
  * Two limits bind: libSession's 100 bytes, which is hard and cannot move, and the product's 35

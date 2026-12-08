@@ -39,7 +39,7 @@ export interface InputFieldProps extends Omit<
   InputProps,
   'error' | 'errorText' | 'end' | 'onSubmit'
 > {
-  ref?: Ref<InputFieldHandle>
+  ref?: Ref<InputFieldHandle> | undefined
   /**
    * Given the text as it stands when the keyboard or `submit` fires -- which can be newer than
    * `value`. Read this rather than the caller's own state.

@@ -3,7 +3,7 @@ import { tr } from '@session/localization'
 import { ELEMENT } from '@session/test-ids'
 import { byId, declared, nodeOf } from '@session/render-tier'
 import { userEvent } from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AccountHeader } from '#src/settings/AccountHeader'
 
@@ -64,5 +64,29 @@ describe('the account header', () => {
     await userEvent.click(byId(ELEMENT.settings.qrToggle))
     await userEvent.click(byId(ELEMENT.settings.qrBack))
     expect(avatarWidth()).toBe('190px')
+  })
+
+  it('opens the editor when the name is pressed', async () => {
+    const onEditName = vi.fn()
+    renderScreen(<AccountHeader sessionId={SESSION_ID} name="Alice" onEditName={onEditName} />)
+    const name = nodeOf(ELEMENT.settings.editDisplayName)
+    expect(name?.role).toBe('button')
+    expect(name?.name).toBe(tr('updateProfileInformation'))
+    await userEvent.click(byId(ELEMENT.settings.displayName))
+    expect(onEditName).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers to set a name where the account has none yet', async () => {
+    const onEditName = vi.fn()
+    renderScreen(<AccountHeader sessionId={SESSION_ID} name="" onEditName={onEditName} />)
+    expect(byId(ELEMENT.settings.editDisplayName).textContent).toBe(tr('displayNameSet'))
+    await userEvent.click(byId(ELEMENT.settings.editDisplayName))
+    expect(onEditName).toHaveBeenCalledTimes(1)
+  })
+
+  it('only shows the name where there is no editor to open', () => {
+    renderScreen(<AccountHeader sessionId={SESSION_ID} name="Alice" />)
+    expect(nodeOf(ELEMENT.settings.editDisplayName)).toBeNull()
+    expect(nodeOf(ELEMENT.settings.displayName)?.name).toBe('Alice')
   })
 })
