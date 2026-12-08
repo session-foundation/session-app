@@ -1,4 +1,4 @@
-import { requirePorts, routes, useNav } from '@session/app'
+import { flag, requirePorts, routes, useNav } from '@session/app'
 import type { Conversation } from '@session/client'
 import {
   useAccount,
@@ -295,6 +295,7 @@ export function ConversationListScreen({
       <List
         data={conversations}
         itemHeight={layout.heightPx}
+        animatesReorder={!flag('disableAnimations')}
         keyExtractor={conversationKey}
         renderItem={renderRow}
         rovingFocus="first"

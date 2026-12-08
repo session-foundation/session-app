@@ -3,6 +3,7 @@ import { FlatList } from 'react-native'
 
 import { SPACING } from '@session/theme-tokens'
 
+import { useReorderMotion } from './listReorder'
 import { useRovingRows, type RovingRowsProps } from './rovingRows'
 
 export interface ListProps<T> extends RovingRowsProps {
@@ -26,6 +27,11 @@ export interface ListProps<T> extends RovingRowsProps {
   paddingHorizontal?: keyof typeof SPACING
   /** The row to open on. Only with `itemHeight`, which is what places it before it is drawn. */
   initialScrollIndex?: number | undefined
+  /**
+   * Slide rows to their new places when the order changes. Only with `itemHeight`, and not on an
+   * inverted list, whose cells already carry a transform. Off under reduce motion regardless.
+   */
+  animatesReorder?: boolean | undefined
 }
 
 const FILLS = { flex: 1 } as const
@@ -63,6 +69,7 @@ export function List<T>({
   fitsContent = false,
   paddingHorizontal,
   initialScrollIndex,
+  animatesReorder = false,
   rovingFocus,
   onRowMenu,
   onRowActivate,
@@ -94,29 +101,39 @@ export function List<T>({
     [itemHeight],
   )
 
+  const reorder = useReorderMotion(
+    data,
+    keyExtractor,
+    itemHeight,
+    animatesReorder && inverted !== true,
+  )
+
   return withFocus(
-    <FlatList
-      style={fitsContent ? FITS_CONTENT : FILLS}
-      {...(contentContainerStyle === undefined ? {} : { contentContainerStyle })}
-      {...(focus === null ? {} : { ref: focus.attach })}
-      data={data}
-      renderItem={renderRow}
-      keyExtractor={keyExtractor}
-      {...(itemHeight === undefined ? {} : { getItemLayout })}
-      {...(itemHeight === undefined || initialScrollIndex === undefined
-        ? {}
-        : { initialScrollIndex })}
-      {...(empty == null ? {} : { ListEmptyComponent: empty })}
-      {...(header == null ? {} : { ListHeaderComponent: header })}
-      {...(inverted === undefined ? {} : { inverted })}
-      // A sheet shows a few rows; FlatList's default 21-screen window renders a long set whole.
-      {...(fitsContent ? { windowSize: 3, maxToRenderPerBatch: 5 } : {})}
-      // With the keyboard up, a tap on the list's own background puts it away and a drag does
-      // too, while a tap on a control inside still reaches the control.
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      {...(testID === undefined ? {} : { testID })}
-      {...(onEndReached === undefined ? {} : { onEndReached, onEndReachedThreshold: 0.5 })}
-    />,
+    reorder.wrap(
+      <FlatList
+        style={fitsContent ? FITS_CONTENT : FILLS}
+        {...(contentContainerStyle === undefined ? {} : { contentContainerStyle })}
+        {...(focus === null ? {} : { ref: focus.attach })}
+        data={data}
+        renderItem={renderRow}
+        keyExtractor={keyExtractor}
+        {...(itemHeight === undefined ? {} : { getItemLayout })}
+        {...(itemHeight === undefined || initialScrollIndex === undefined
+          ? {}
+          : { initialScrollIndex })}
+        {...(empty == null ? {} : { ListEmptyComponent: empty })}
+        {...(header == null ? {} : { ListHeaderComponent: header })}
+        {...(inverted === undefined ? {} : { inverted })}
+        // A sheet shows a few rows; FlatList's default 21-screen window renders a long set whole.
+        {...(fitsContent ? { windowSize: 3, maxToRenderPerBatch: 5 } : {})}
+        // With the keyboard up, a tap on the list's own background puts it away and a drag does
+        // too, while a tap on a control inside still reaches the control.
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        {...(testID === undefined ? {} : { testID })}
+        {...(onEndReached === undefined ? {} : { onEndReached, onEndReachedThreshold: 0.5 })}
+        {...reorder.listProps}
+      />,
+    ),
   )
 }
