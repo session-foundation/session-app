@@ -6,6 +6,7 @@ import {
   ListFocusContext,
   ListRowKey,
   type ListFocusEntry,
+  type ListRowActivate,
   type ListRowMenu,
 } from './listFocus'
 
@@ -18,10 +19,13 @@ export interface RovingRowsProps {
    */
   rovingFocus?: ListFocusEntry | undefined
   /**
-   * With `rovingFocus`: opens a row's menu, against the element that is its stop, on Enter or
-   * Space on that element, or the Menu key or Shift+F10 anywhere in the row.
+   * With `rovingFocus`: opens a row's menu, against the element that is its stop, on the Menu key
+   * or Shift+F10 anywhere in the row, and on Enter or Space on that element unless the list has
+   * `onRowActivate`.
    */
   onRowMenu?: ListRowMenu | undefined
+  /** With `rovingFocus`: presses a row on Enter or Space on the element that is its stop. */
+  onRowActivate?: ListRowActivate | undefined
 }
 
 /**
@@ -31,6 +35,7 @@ export interface RovingRowsProps {
 export function useRovingRows<T>({
   rovingFocus,
   onRowMenu,
+  onRowActivate,
   inverted,
   data,
   renderItem,
@@ -56,6 +61,10 @@ export function useRovingRows<T>({
   useLayoutEffect(() => {
     if (focus !== null) focus.rowMenu = onRowMenu ?? null
   }, [focus, onRowMenu])
+
+  useLayoutEffect(() => {
+    if (focus !== null) focus.rowActivate = onRowActivate ?? null
+  }, [focus, onRowActivate])
 
   const renderRow = useCallback(
     ({ item, index }: { item: T; index: number }) =>

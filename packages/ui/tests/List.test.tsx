@@ -39,10 +39,12 @@ function Transcript({
   data,
   rovingFocus = 'last',
   onRowMenu,
+  onRowActivate,
 }: {
   data: readonly Item[]
   rovingFocus?: ListFocusEntry | null
   onRowMenu?: (key: string, row: unknown) => void
+  onRowActivate?: (key: string) => void
 }) {
   return (
     <List
@@ -50,6 +52,7 @@ function Transcript({
       keyExtractor={key}
       rovingFocus={rovingFocus ?? undefined}
       onRowMenu={onRowMenu}
+      onRowActivate={onRowActivate}
       renderItem={(item, index) => (
         <MessageFrame outgoing={false} focusable testID={ROW(index)}>
           <Text>{item.id}</Text>
@@ -175,6 +178,27 @@ describe('List with roving focus', () => {
     fireEvent.keyDown(byId(ROW(1)), { ...keys, repeat: true })
     expect(onRowMenu.mock.calls).toEqual([['c', byId(ROW(1))]])
   })
+
+  it.each([
+    ['Enter', { key: 'Enter' }],
+    ['Space', { key: ' ' }],
+  ])(
+    'presses a row that can be pressed on %s, where the menu keys still open its menu',
+    (_, keys) => {
+      const onRowMenu = vi.fn()
+      const onRowActivate = vi.fn()
+      renderInUI(
+        <Transcript data={items('b', 'c')} onRowMenu={onRowMenu} onRowActivate={onRowActivate} />,
+      )
+      expect(fireEvent.keyDown(byId(ROW(1)), keys)).toBe(false)
+      fireEvent.keyDown(byId(ROW(1)), { ...keys, repeat: true })
+      // A control inside presses itself.
+      fireEvent.keyDown(byId(CONTROL), keys)
+      fireEvent.keyDown(byId(ROW(1)), { key: 'ContextMenu' })
+      expect(onRowActivate.mock.calls).toEqual([['c']])
+      expect(onRowMenu.mock.calls).toEqual([['c', byId(ROW(1))]])
+    },
+  )
 
   it('takes no stop and no keys without roving focus', () => {
     renderInUI(<Transcript data={items('a', 'b', 'c')} rovingFocus={null} />)

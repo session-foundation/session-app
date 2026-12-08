@@ -90,7 +90,8 @@ export {
   type TranscriptListHandle,
   type TranscriptListProps,
 } from './TranscriptList'
-export type { ListFocusEntry } from './listFocus'
+export type { ListFocusEntry, ListRowActivate, ListRowMenu } from './listFocus'
+export { useListRowStop } from './listRowStop'
 export { MessageBubble, type MessageBubbleProps } from './MessageBubble'
 export { MESSAGE_FRAME_INSET_PX, MessageFrame, type MessageFrameProps } from './MessageFrame'
 export { ComposerReply, type ComposerReplyProps } from './ComposerReply'
@@ -133,6 +134,8 @@ export type { ContextMenuEntry, ContextMenuRow } from './contextMenuEntries'
 export type { MenuAnchor } from './contextMenuPlacement'
 export { ContextMenuTarget } from './ContextMenuTarget'
 export { useMenuLongPress } from './menuLongPress'
+export { rowMenuActions, rowMenuProps } from './rowMenu'
+export type { RowMenuAction, RowMenuActionProps, RowMenuProps } from './rowMenu'
 export type { ContextMenuTargetProps } from './ContextMenuTarget.types'
 export { Tooltip } from './Tooltip'
 export type { TooltipProps } from './Tooltip.types'

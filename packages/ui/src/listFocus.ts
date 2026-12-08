@@ -49,19 +49,27 @@ const TAB_MODIFIERS = ['altKey', 'ctrlKey', 'metaKey'] as const
 /** Opens a row's menu, against the element that is the row's stop. */
 export type ListRowMenu = (key: string, row: unknown) => void
 
+/** Presses a row, as a click on it would. */
+export type ListRowActivate = (key: string) => void
+
 function plain(event: KeyboardEvent): boolean {
   return !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
 }
 
+/** Enter or Space on the row itself: inside it they press the control that has focus. */
+function pressesRow(event: KeyboardEvent, row: HTMLElement): boolean {
+  return plain(event) && (event.key === 'Enter' || event.key === ' ') && event.target === row
+}
+
 /**
- * The keys that open a row's menu, pressed rather than held. Enter or Space as legacy Session
- * Desktop had them, on the row itself only: inside it they press the control that has focus. The
- * Menu key and Shift+F10 are the platform's, from anywhere in the row.
+ * The keys that open a row's menu, pressed rather than held. The Menu key and Shift+F10 are the
+ * platform's, from anywhere in the row. Enter and Space too, as legacy Session Desktop had them on
+ * a message, where the row has nothing else to do; a row that opens something takes them for that.
  */
-function opensMenu(event: KeyboardEvent, row: HTMLElement): boolean {
+function opensMenu(event: KeyboardEvent, row: HTMLElement, pressable: boolean): boolean {
   if (event.repeat) return false
   if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) return true
-  return plain(event) && (event.key === 'Enter' || event.key === ' ') && event.target === row
+  return !pressable && pressesRow(event, row)
 }
 
 /**
@@ -89,6 +97,8 @@ export class ListFocus {
   private readonly listeners = new Set<() => void>()
   /** Set by the list each render, so the latest is the one called. */
   rowMenu: ListRowMenu | null = null
+  /** As `rowMenu`. */
+  rowActivate: ListRowActivate | null = null
 
   constructor(
     private readonly entry: ListFocusEntry,
@@ -218,7 +228,13 @@ export class ListFocus {
     const key = this.rowOf(event.target)
     const row = key === null ? undefined : this.drawn.get(key)
     if (key === null || row === undefined) return
-    if (this.rowMenu !== null && opensMenu(event, row)) {
+    if (this.rowActivate !== null && !event.repeat && pressesRow(event, row)) {
+      // Space would otherwise scroll the list.
+      event.preventDefault()
+      this.rowActivate(key)
+      return
+    }
+    if (this.rowMenu !== null && opensMenu(event, row, this.rowActivate !== null)) {
       // Also keeps the Menu key's own context menu from opening.
       event.preventDefault()
       this.rowMenu(key, row)

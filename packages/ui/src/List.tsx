@@ -65,10 +65,12 @@ export function List<T>({
   initialScrollIndex,
   rovingFocus,
   onRowMenu,
+  onRowActivate,
 }: ListProps<T>) {
   const { focus, renderRow, withFocus } = useRovingRows({
     rovingFocus,
     onRowMenu,
+    onRowActivate,
     inverted: inverted ?? false,
     data,
     renderItem,
