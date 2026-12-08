@@ -3,6 +3,7 @@ import type { AccessibilityActionEvent, GestureResponderEvent } from 'react-nati
 import { isWeb } from 'tamagui'
 
 import type { MenuAnchor } from './contextMenuPlacement'
+import { MENU_LONG_PRESS_MS } from './menuLongPress'
 import { currentPageZoom } from './pageZoom'
 
 /** One of a row's menu entries, as a screen reader offers it. */
@@ -15,6 +16,7 @@ export interface RowMenuAction {
 export interface RowMenuProps {
   onContextMenu?: (event: MouseEvent) => void
   onLongPress?: (event: GestureResponderEvent) => void
+  delayLongPress?: number
 }
 
 /** What a row's accessible text spreads onto itself; see `rowMenuActions`. */
@@ -41,6 +43,7 @@ export function rowMenuProps(onOpen: (anchor: MenuAnchor) => void): RowMenuProps
     }
   }
   return {
+    delayLongPress: MENU_LONG_PRESS_MS,
     onLongPress: (event) => {
       onOpen({ kind: 'point', x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })
     },
