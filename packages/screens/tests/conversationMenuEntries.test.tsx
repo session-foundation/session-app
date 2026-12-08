@@ -49,9 +49,15 @@ describe('a conversation row’s context menu', () => {
     expect(shape(conversationMenuEntries(conversation(), actions()))).toEqual([
       'pin',
       'copyAccountId',
+      'notifications',
       'markUnread',
+      'nickname',
+      'userDetails',
       '|',
+      'block',
       'delete',
+      'deleteContact',
+      'clearMessages',
     ])
   })
 
@@ -74,20 +80,48 @@ describe('a conversation row’s context menu', () => {
     expect(run.togglePin).toHaveBeenCalledOnce()
   })
 
-  it('leaves out the account ID and Delete where they do not apply', () => {
-    for (const kind of ['group', 'community'] as const) {
-      expect(
-        shape(
-          conversationMenuEntries(conversation({ id: `03${'b'.repeat(64)}`, kind }), actions()),
-        ),
-      ).toEqual(['pin', 'markUnread'])
-    }
-    // Your own account: its ID can be copied, but there is nobody to delete a conversation with.
+  it('offers each kind of conversation only what applies to it', () => {
+    const groupId = `03${'b'.repeat(64)}`
+    expect(
+      shape(conversationMenuEntries(conversation({ id: groupId, kind: 'group' }), actions())),
+    ).toEqual(['pin', 'notifications', 'markUnread', '|', 'leaveGroup', 'clearMessages'])
+    expect(
+      shape(conversationMenuEntries(conversation({ id: groupId, kind: 'community' }), actions())),
+    ).toEqual([
+      'pin',
+      'copyCommunityUrl',
+      'notifications',
+      'markUnread',
+      'invite',
+      '|',
+      'leaveCommunity',
+      'clearMessages',
+    ])
+    // Your own account: its ID can be copied, but there is nobody to block or delete.
     expect(shape(conversationMenuEntries(conversation({ noteToSelf: true }), actions()))).toEqual([
       'pin',
       'copyAccountId',
       'markUnread',
+      'hideNoteToSelf',
+      '|',
+      'clearMessages',
     ])
+  })
+
+  it('draws what is not built disabled, and only that', () => {
+    const live = ['pin', 'copyAccountId', 'markUnread', 'delete']
+    for (const entry of conversationMenuEntries(conversation(), actions())) {
+      if (entry.kind !== 'action') continue
+      expect({ id: entry.id, disabled: entry.disabled === true }).toEqual({
+        id: entry.id,
+        disabled: !live.includes(entry.id),
+      })
+    }
+  })
+
+  it('says Unblock on a blocked contact', () => {
+    const entries = conversationMenuEntries(conversation({ blocked: true }), actions())
+    expect(labelOf(entries, 'block')).toBe(tr('blockUnblock'))
   })
 
   it('marks Delete as destroying something', () => {

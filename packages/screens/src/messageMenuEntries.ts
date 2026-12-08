@@ -3,7 +3,7 @@ import type { Message } from '@session/client'
 import { PENDING_COPY, tr } from '@session/localization'
 import { tidyMenu, type ContextMenuEntry } from '@session/ui'
 
-import { menuRow } from './menuRow'
+import { menuRow, NOT_BUILT } from './menuRow'
 import { offersRetry } from './messageRetry'
 import { canReply } from './quotedReply'
 import { isUploadPhase } from './uploadState'
@@ -16,9 +16,6 @@ export interface MessageMenuActions {
   copyBody: () => void
   copyAuthor: () => void
 }
-
-/** Shown, greyed, until the feature behind each lands, so the menu keeps legacy Desktop's order. */
-const NOT_BUILT = { disabled: true, onSelect: () => {} } as const
 
 /**
  * The single attachment the menu can write out, or undefined: a file still uploading or not on

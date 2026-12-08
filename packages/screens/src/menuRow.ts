@@ -10,3 +10,6 @@ export function menuRow(
 ): ContextMenuEntry {
   return { id, kind: 'action', label, icon, testID: ELEMENT.contextMenu.item(id), ...rest }
 }
+
+/** Spread on a row whose feature is not built: drawn, greyed, so the menu keeps legacy's order. */
+export const NOT_BUILT = { disabled: true, onSelect: () => {} } as const
