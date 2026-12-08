@@ -1,4 +1,4 @@
-import type { AuditIssue } from '../harness/ISessionApp'
+import type { AuditIssue } from '#harness/ISessionApp'
 import { auditVerdict, issueKey } from '#harness/knownIssues'
 
 /** What the spec needs to know of a catalog page to place it and name its findings. */
