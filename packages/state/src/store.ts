@@ -241,6 +241,15 @@ export interface SessionActions {
    * stale `upTo` is harmless.
    */
   markRead: (id: ConversationId, upTo?: number) => Promise<void>
+  /** Marks the conversation unread, or clears the mark; reading it clears the mark too. */
+  setMarkedUnread: (id: ConversationId, unread: boolean) => Promise<void>
+  /** Pins (above 0) or unpins (0). The list moves when libsession announces the new place. */
+  setPriority: (id: ConversationId, priority: number) => Promise<void>
+  /**
+   * Deletes the conversation with its history on every device of the account, keeping the contact,
+   * so a new message brings it back empty.
+   */
+  deleteConversation: (id: ConversationId) => Promise<void>
   approve: (id: ConversationId) => Promise<void>
   /**
    * Mints an identity, and re-hydrates because everything else waits on there being one.
@@ -1176,6 +1185,18 @@ export function createSessionStore(
 
     async markRead(id, upTo): Promise<void> {
       await client.markRead(id, upTo)
+    },
+
+    async setMarkedUnread(id, unread): Promise<void> {
+      await client.setMarkedUnread(id, unread)
+    },
+
+    async setPriority(id, priority): Promise<void> {
+      await client.setPriority(id, priority)
+    },
+
+    async deleteConversation(id): Promise<void> {
+      await client.deleteConversation(id, false)
     },
 
     async approve(id): Promise<void> {

@@ -206,6 +206,8 @@ export interface SessionClient {
   setBlocked(id: ConversationId, blocked: boolean): Promise<void>
   setNickname(id: ConversationId, nickname?: string): Promise<void>
   setPriority(id: ConversationId, priority: number): Promise<void>
+  /** Marks the conversation unread, or clears the mark; `markRead` clears it as well. */
+  setMarkedUnread(id: ConversationId, unread: boolean): Promise<void>
   approveConversation(id: ConversationId): Promise<void>
   deleteConversation(id: ConversationId, keepMessages?: boolean): Promise<void>
 

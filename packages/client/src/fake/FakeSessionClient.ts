@@ -479,6 +479,12 @@ export class FakeSessionClient implements SessionClient {
     return Promise.resolve()
   }
 
+  setMarkedUnread(id: ConversationId, unread: boolean): Promise<void> {
+    this.assertOpen()
+    this.account.touch(id, { markedUnread: unread })
+    return Promise.resolve()
+  }
+
   approveConversation(id: ConversationId): Promise<void> {
     this.assertOpen()
     const conversation = this.account.get(id)
