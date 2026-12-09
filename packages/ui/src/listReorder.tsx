@@ -25,6 +25,27 @@ const DURATION_MS = 250
  */
 const MAX_TRAVEL_ROWS = 12
 
+/**
+ * A slide whose first frames come further apart than this, on average, is not smooth enough to
+ * keep: about 40 frames a second.
+ */
+const SLOW_FRAME_MS = 25
+
+/**
+ * Frame gaps longer than this mean nothing is being drawn at all (a hidden window, an app in the
+ * background), which says nothing about how fast the device draws.
+ */
+const NOT_DRAWING_MS = 250
+
+/** How many slides may stutter before the rest of this run of the app stops sliding. */
+const SLOW_SLIDES_ALLOWED = 2
+
+/**
+ * Slides that were cut short for drawing too slowly. Module state rather than the store: it is a
+ * fact about this device's speed, not about the app, and it lasts exactly as long as the process.
+ */
+let slowSlides = 0
+
 /** `Easing.cubic` as a plain function, which the lint will take unbound. */
 const cubic = (t: number) => t * t * t
 const ease = Easing.inOut(cubic)
@@ -110,9 +131,27 @@ function ReorderFrames({ reorder, rowPx, ground, onDone, children }: ReorderFram
   useEffect(() => {
     if (reorder === null) return
     let frame = 0
+    let lastMs: number | undefined
+    const gapsMs: number[] = []
     const tick = () => {
       const now = Date.now()
       reorder.startedMs ??= now
+      if (lastMs !== undefined) gapsMs.push(now - lastMs)
+      lastMs = now
+      // Judged on the first two gaps, so a slow device stutters for two frames and then lands.
+      if (gapsMs.length === 2) {
+        const [first = 0, second = 0] = gapsMs
+        const averageMs = (first + second) / 2
+        if (averageMs > NOT_DRAWING_MS) {
+          onDone(reorder)
+          return
+        }
+        if (averageMs > SLOW_FRAME_MS) {
+          slowSlides++
+          onDone(reorder)
+          return
+        }
+      }
       if (now - reorder.startedMs >= DURATION_MS) {
         onDone(reorder)
         return
@@ -160,6 +199,10 @@ export interface ReorderMotion {
  * Only for rows of one fixed height: that is what makes a row's old place its old index times the
  * height, so nothing is measured. Off under the system's reduce-motion setting.
  *
+ * **A device too slow to slide smoothly stops sliding.** A slide whose first frames come slower
+ * than about 40 a second lands at once, and after two of those the rest of this run does not
+ * slide: a jump reads better than a stutter.
+ *
  * **Driven a frame at a time from JavaScript**, not by an animated value: an animated view sets
  * itself up on mount, and every cell would pay that for a slide few of them ever make.
  *
@@ -174,7 +217,7 @@ export function useReorderMotion<T>(
   enabled: boolean,
 ): ReorderMotion {
   const reduced = useReducedMotion()
-  const active = enabled && rowPx !== undefined && !reduced
+  const active = enabled && rowPx !== undefined && !reduced && slowSlides < SLOW_SLIDES_ALLOWED
   const surface = usePaneSurface()
   const theme = useTheme()
   const ground = (

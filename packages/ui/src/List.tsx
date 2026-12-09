@@ -29,7 +29,8 @@ export interface ListProps<T> extends RovingRowsProps {
   initialScrollIndex?: number | undefined
   /**
    * Slide rows to their new places when the order changes. Only with `itemHeight`, and not on an
-   * inverted list, whose cells already carry a transform. Off under reduce motion regardless.
+   * inverted list, whose cells already carry a transform. Off under reduce motion regardless, and
+   * on a device that draws it too slowly.
    */
   animatesReorder?: boolean | undefined
 }
