@@ -30,6 +30,7 @@ import {
   type Size,
 } from './contextMenuPlacement'
 import { ContextMenuPanel, MENU_MAX_WIDTH, MENU_PADDING_Y } from './ContextMenuPanel'
+import { useHaptics } from './haptics'
 import { InteractionOverride } from './interactionOverride'
 import { isLayoutRtl } from './layoutDirection'
 import { logical } from './logicalEdges'
@@ -418,9 +419,17 @@ export interface ContextMenuProps extends ContextMenuShared {
  */
 export function ContextMenu({ anchor, onDismiss, ...shared }: ContextMenuProps) {
   const window = useWindowSize()
+  const haptics = useHaptics()
   const pending = useRef<(() => void) | null>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
   const open = anchor !== null
+  // A point is where a finger held: a menu opened from a button or the keyboard taps nothing.
+  const heldOpen = anchor?.kind === 'point'
+
+  // As the menu appears rather than when the press is recognised, which is when iOS taps.
+  useEffect(() => {
+    if (heldOpen) haptics?.longPress()
+  }, [heldOpen, haptics])
 
   // A layout effect, so it runs before the panel's own effect moves focus into the menu.
   useLayoutEffect(() => {

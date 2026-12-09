@@ -1840,6 +1840,19 @@ struct SetPriorityCommand {
             conversation_id{std::move(conversation_id_)}, priority{std::move(priority_)} {}
 };
 
+/// Marks a conversation unread without touching its read point, or clears that mark, and answers
+/// `ok`. The mark is synced to the account's other devices and arrives back as the conversation's
+/// `markedUnread`. Reading the conversation (`markRead`) clears it too.
+struct SetMarkedUnreadCommand {
+    static constexpr std::string_view type_tag = "setMarkedUnread";
+
+    std::string conversation_id;
+    bool unread;
+
+    SetMarkedUnreadCommand(std::string conversation_id_, bool unread_) :
+            conversation_id{std::move(conversation_id_)}, unread{std::move(unread_)} {}
+};
+
 struct ApproveConversationCommand {
     static constexpr std::string_view type_tag = "approveConversation";
 
@@ -2239,6 +2252,7 @@ using Command = std::variant<
         SetBlockedCommand,
         SetNicknameCommand,
         SetPriorityCommand,
+        SetMarkedUnreadCommand,
         ApproveConversationCommand,
         DeleteConversationCommand,
         GetMessagesCommand,

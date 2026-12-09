@@ -698,6 +698,26 @@ export function runSessionClientContract(
       hidden.stop()
     })
 
+    it('marks a conversation unread until it is cleared or read', async () => {
+      const { alice, bob, aliceId, bobId, settle } = await harness.friends()
+      // Something to read: with no incoming message, reading changes nothing, the mark included.
+      await bob.sendMessage(aliceId, { body: 'hello' })
+      await settle()
+
+      await alice.setMarkedUnread(bobId, true)
+      await settle()
+      expect((await alice.getConversation(bobId)).markedUnread).toBe(true)
+
+      await alice.setMarkedUnread(bobId, false)
+      await settle()
+      expect((await alice.getConversation(bobId)).markedUnread).toBe(false)
+
+      await alice.setMarkedUnread(bobId, true)
+      await alice.markRead(bobId)
+      await settle()
+      expect((await alice.getConversation(bobId)).markedUnread).toBe(false)
+    })
+
     it('pages history without duplicating a message at the seam', async () => {
       const { alice, bobId, settle } = await harness.friends()
       for (let i = 0; i < 5; i += 1) {

@@ -2,7 +2,7 @@ import type { AnyStory } from '../story'
 import { albumChoices, albumFocus, albumLone, albumOverflow, albumRows } from './album'
 import { button, buttonOnAccent, buttonSizes } from './button'
 import { composerReply } from './composerReply'
-import { contextMenu, contextMenuLabels } from './contextMenu'
+import { contextMenu, contextMenuConversation, contextMenuLabels } from './contextMenu'
 import {
   contextMenuKeyboardPlacement,
   contextMenuPlacement,
@@ -49,6 +49,7 @@ export const STORIES: readonly AnyStory[] = [
   dropOverlay,
   mediaViewer,
   contextMenu,
+  contextMenuConversation,
   contextMenuLabels,
   contextMenuPlacement,
   contextMenuSubmenuPlacement,

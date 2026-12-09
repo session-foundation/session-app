@@ -1611,6 +1611,10 @@ struct ClientBridge::Impl {
                         on(id, [this, id] { ok(id); }));
     }
 
+    void handle(double id, const SetMarkedUnreadCommand& cmd) {
+        convo(cmd.conversation_id).set_marked_unread(cmd.unread, on(id, [this, id] { ok(id); }));
+    }
+
     void handle(double id, const SetNicknameCommand& cmd) {
         const auto convo_id = cmd.conversation_id;
         const auto nickname = cmd.nickname.value_or("");

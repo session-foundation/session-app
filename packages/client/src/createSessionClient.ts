@@ -294,6 +294,10 @@ export function createSessionClient(transport: BridgeTransport): SessionClient {
       await call({ type: 'setPriority', conversationId: id, priority })
     },
 
+    async setMarkedUnread(id, unread): Promise<void> {
+      await call({ type: 'setMarkedUnread', conversationId: id, unread })
+    },
+
     async approveConversation(id): Promise<void> {
       await call({ type: 'approveConversation', conversationId: id })
     },

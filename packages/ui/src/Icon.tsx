@@ -40,7 +40,9 @@ import { LayoutGrid } from '@tamagui/lucide-icons-2/icons/LayoutGrid'
 import { Link } from '@tamagui/lucide-icons-2/icons/Link'
 import { List } from '@tamagui/lucide-icons-2/icons/List'
 import { LockKeyhole } from '@tamagui/lucide-icons-2/icons/LockKeyhole'
+import { LogOut } from '@tamagui/lucide-icons-2/icons/LogOut'
 import { Mail } from '@tamagui/lucide-icons-2/icons/Mail'
+import { MailOpen } from '@tamagui/lucide-icons-2/icons/MailOpen'
 import { MessageSquare } from '@tamagui/lucide-icons-2/icons/MessageSquare'
 import { MessageSquareWarning } from '@tamagui/lucide-icons-2/icons/MessageSquareWarning'
 import { Mic } from '@tamagui/lucide-icons-2/icons/Mic'
@@ -48,6 +50,7 @@ import { Moon } from '@tamagui/lucide-icons-2/icons/Moon'
 import { PackageCheck } from '@tamagui/lucide-icons-2/icons/PackageCheck'
 import { PaintbrushVertical } from '@tamagui/lucide-icons-2/icons/PaintbrushVertical'
 import { Pin } from '@tamagui/lucide-icons-2/icons/Pin'
+import { PinOff } from '@tamagui/lucide-icons-2/icons/PinOff'
 import { Play } from '@tamagui/lucide-icons-2/icons/Play'
 import { Plus } from '@tamagui/lucide-icons-2/icons/Plus'
 import { QrCode } from '@tamagui/lucide-icons-2/icons/QrCode'
@@ -60,7 +63,9 @@ import { SunMedium } from '@tamagui/lucide-icons-2/icons/SunMedium'
 import { Trash2 } from '@tamagui/lucide-icons-2/icons/Trash2'
 import { TriangleAlert } from '@tamagui/lucide-icons-2/icons/TriangleAlert'
 import { UserRound } from '@tamagui/lucide-icons-2/icons/UserRound'
+import { UserRoundPen } from '@tamagui/lucide-icons-2/icons/UserRoundPen'
 import { UserRoundPlus } from '@tamagui/lucide-icons-2/icons/UserRoundPlus'
+import { UserRoundX } from '@tamagui/lucide-icons-2/icons/UserRoundX'
 import { UsersRound } from '@tamagui/lucide-icons-2/icons/UsersRound'
 import { Video } from '@tamagui/lucide-icons-2/icons/Video'
 import { Volume2 } from '@tamagui/lucide-icons-2/icons/Volume2'
@@ -124,7 +129,9 @@ const GLYPHS = {
   link: Link,
   list: List,
   lockKeyhole: LockKeyhole,
+  logOut: LogOut,
   mail: Mail,
+  mailOpen: MailOpen,
   messageSquare: MessageSquare,
   messageSquareWarning: MessageSquareWarning,
   mic: Mic,
@@ -132,6 +139,7 @@ const GLYPHS = {
   packageCheck: PackageCheck,
   paintbrush: PaintbrushVertical,
   pin: Pin,
+  pinOff: PinOff,
   play: Play,
   plus: Plus,
   qrCode: QrCode,
@@ -144,7 +152,9 @@ const GLYPHS = {
   trash: Trash2,
   triangleAlert: TriangleAlert,
   userRound: UserRound,
+  userRoundPen: UserRoundPen,
   userRoundPlus: UserRoundPlus,
+  userRoundX: UserRoundX,
   usersRound: UsersRound,
   video: Video,
   volume: Volume2,

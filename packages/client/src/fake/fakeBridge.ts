@@ -227,6 +227,10 @@ const handlers: { [K in Command['type']]: Handler<K> } = {
     await client.setPriority(cmd.conversationId, cmd.priority)
     return empty
   },
+  setMarkedUnread: async (client, cmd) => {
+    await client.setMarkedUnread(cmd.conversationId, cmd.unread)
+    return empty
+  },
   approveConversation: async (client, cmd) => {
     await client.approveConversation(cmd.conversationId)
     return empty

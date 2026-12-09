@@ -1,9 +1,9 @@
 import { AccountIdPrefix } from '@session/basic-types'
 import type { Message } from '@session/client'
 import { PENDING_COPY, tr } from '@session/localization'
-import { ELEMENT } from '@session/test-ids'
-import { tidyMenu, type ContextMenuEntry, type IconName } from '@session/ui'
+import { tidyMenu, type ContextMenuEntry } from '@session/ui'
 
+import { menuRow, NOT_BUILT } from './menuRow'
 import { offersRetry } from './messageRetry'
 import { canReply } from './quotedReply'
 import { isUploadPhase } from './uploadState'
@@ -15,18 +15,6 @@ export interface MessageMenuActions {
   exportAttachment: (index: number) => void
   copyBody: () => void
   copyAuthor: () => void
-}
-
-/** Shown, greyed, until the feature behind each lands, so the menu keeps legacy Desktop's order. */
-const NOT_BUILT = { disabled: true, onSelect: () => {} } as const
-
-function row(
-  id: string,
-  label: string,
-  icon: IconName,
-  rest: { onSelect: () => void; disabled?: boolean; destructive?: boolean },
-): ContextMenuEntry {
-  return { id, kind: 'action', label, icon, testID: ELEMENT.contextMenu.item(id), ...rest }
 }
 
 /**
@@ -56,27 +44,27 @@ export function messageMenuEntries(
 ): ContextMenuEntry[] {
   const exportIndex = exportable(message)
   const entries: (ContextMenuEntry | false)[] = [
-    offersRetry(message) && row('retry', tr('resend'), 'rotateCw', { onSelect: actions.retry }),
+    offersRetry(message) && menuRow('retry', tr('resend'), 'rotateCw', { onSelect: actions.retry }),
     message.attachments.length > 0 &&
-      row('export', PENDING_COPY.export, 'download', {
+      menuRow('export', PENDING_COPY.export, 'download', {
         onSelect: () => {
           if (exportIndex !== undefined) actions.exportAttachment(exportIndex)
         },
         disabled: exportIndex === undefined,
       }),
-    row('reply', tr('reply'), 'reply', {
+    menuRow('reply', tr('reply'), 'reply', {
       onSelect: actions.reply,
       disabled: !canReply(message),
     }),
-    message.body.length > 0 && row('copy', tr('copy'), 'copy', { onSelect: actions.copyBody }),
-    row('info', tr('info'), 'info', NOT_BUILT),
-    row('select', tr('select'), 'circleCheck', NOT_BUILT),
+    message.body.length > 0 && menuRow('copy', tr('copy'), 'copy', { onSelect: actions.copyBody }),
+    menuRow('info', tr('info'), 'info', NOT_BUILT),
+    menuRow('select', tr('select'), 'circleCheck', NOT_BUILT),
     // A community author is blinded (15, 25), and a blinded ID finds nobody.
     !message.outgoing &&
       message.author.startsWith(AccountIdPrefix.standard) &&
-      row('copyAccountId', tr('accountIDCopy'), 'copy', { onSelect: actions.copyAuthor }),
+      menuRow('copyAccountId', tr('accountIDCopy'), 'copy', { onSelect: actions.copyAuthor }),
     { id: 'destructive', kind: 'separator' },
-    row('delete', tr('delete'), 'trash', { ...NOT_BUILT, destructive: true }),
+    menuRow('delete', tr('delete'), 'trash', { ...NOT_BUILT, destructive: true }),
   ]
   return tidyMenu(entries.filter((entry) => entry !== false))
 }

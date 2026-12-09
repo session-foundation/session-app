@@ -5,12 +5,20 @@ import { isWeb } from 'tamagui'
 import { measureAnchor } from './anchorRect'
 import type { MenuAnchor } from './contextMenuPlacement'
 
+/**
+ * How long a press is held before it opens a menu, on native. Under React Native's 500 ms because
+ * the menu then takes another frame or so to draw: at 400 it is on screen about when a native
+ * long press would have shown one.
+ */
+export const MENU_LONG_PRESS_MS = 400
+
 /** Opens the context menu of the `ContextMenuTarget` around it; null outside one. */
 export const ContextMenuOpener = createContext<((anchor: MenuAnchor) => void) | null>(null)
 
 /** What a press control spreads onto itself; empty where it opens nothing. */
 export interface MenuLongPressProps {
   onLongPress?: (event: GestureResponderEvent) => void
+  delayLongPress?: number
 }
 
 const NONE: MenuLongPressProps = {}
@@ -30,6 +38,7 @@ export function useMenuLongPress(): MenuLongPressProps {
   return useMemo(() => {
     if (isWeb || open === null) return NONE
     return {
+      delayLongPress: MENU_LONG_PRESS_MS,
       onLongPress: (event: GestureResponderEvent) => {
         const { pageX, pageY } = event.nativeEvent
         if (typeof pageX === 'number' && typeof pageY === 'number') {

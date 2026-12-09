@@ -68,6 +68,20 @@ export const LONG_LABELS: readonly ContextMenuEntry[] = [
   },
 ]
 
+/** A conversation row's menu, both ways round: what a pinned unread row and a read one offer. */
+const PINNED_UNREAD: readonly ContextMenuEntry[] = [
+  action('pin', 'Unpin', { icon: 'pinOff' }),
+  action('copyAccountId', 'Copy Account ID', { icon: 'copy' }),
+  action('markRead', 'Mark read', { icon: 'mailOpen' }),
+  separator('destructive'),
+  action('delete', 'Delete Conversation', { icon: 'trash', destructive: true }),
+]
+
+const READ: readonly ContextMenuEntry[] = [
+  action('pin', 'Pin', { icon: 'pin' }),
+  action('markUnread', 'Mark unread', { icon: 'mail' }),
+]
+
 const ARABIC: readonly ContextMenuEntry[] = [
   action('reply', 'رد', { icon: 'reply' }),
   action('copy', 'نسخ', { icon: 'copy' }),
@@ -129,6 +143,11 @@ export const contextMenu = menuStory('kinds', {
   submenu: { entries: KINDS, initialPath: ['more'] },
   inPlace: { entries: KINDS, initialPath: ['more'], inPlace: true },
   farCorner: { entries: KINDS, farCorner: true },
+})
+
+export const contextMenuConversation = menuStory('conversation', {
+  'pinned, unread': { entries: PINNED_UNREAD },
+  read: { entries: READ },
 })
 
 export const contextMenuLabels = menuStory('labels', {

@@ -2186,6 +2186,24 @@ struct Codec<::session_bridge::SetPriorityCommand> {
 };
 
 template <>
+struct Codec<::session_bridge::SetMarkedUnreadCommand> {
+    static constexpr std::string_view name = "SetMarkedUnreadCommand";
+    static Napi::Value to(Napi::Env env, const ::session_bridge::SetMarkedUnreadCommand& value) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("type", Napi::String::New(env, ::session_bridge::SetMarkedUnreadCommand::type_tag.data(), ::session_bridge::SetMarkedUnreadCommand::type_tag.size()));
+        obj.Set("conversationId", Codec<std::string>::to(env, value.conversation_id));
+        obj.Set("unread", Codec<bool>::to(env, value.unread));
+        return obj;
+    }
+    static ::session_bridge::SetMarkedUnreadCommand from(const Napi::Value& value, std::string_view where) {
+        Napi::Object obj = object(value, where);
+        return ::session_bridge::SetMarkedUnreadCommand(
+                Codec<std::string>::from(obj.Get("conversationId"), "SetMarkedUnreadCommand.conversationId"),
+                Codec<bool>::from(obj.Get("unread"), "SetMarkedUnreadCommand.unread"));
+    }
+};
+
+template <>
 struct Codec<::session_bridge::ApproveConversationCommand> {
     static constexpr std::string_view name = "ApproveConversationCommand";
     static Napi::Value to(Napi::Env env, const ::session_bridge::ApproveConversationCommand& value) {
@@ -2813,6 +2831,8 @@ struct Codec<::session_bridge::Command> {
             return Codec<::session_bridge::SetNicknameCommand>::from(value, where);
         if (tag == "setPriority")
             return Codec<::session_bridge::SetPriorityCommand>::from(value, where);
+        if (tag == "setMarkedUnread")
+            return Codec<::session_bridge::SetMarkedUnreadCommand>::from(value, where);
         if (tag == "approveConversation")
             return Codec<::session_bridge::ApproveConversationCommand>::from(value, where);
         if (tag == "deleteConversation")

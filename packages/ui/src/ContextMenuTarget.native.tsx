@@ -1,7 +1,7 @@
 import { Pressable } from 'react-native'
 
 import type { ContextMenuTargetProps } from './ContextMenuTarget.types'
-import { ContextMenuOpener } from './menuLongPress'
+import { ContextMenuOpener, MENU_LONG_PRESS_MS } from './menuLongPress'
 
 export type { ContextMenuTargetProps }
 
@@ -26,6 +26,7 @@ export function ContextMenuTarget({
         // Android makes a long-pressable view a focusable node whatever `accessible` says, folding
         // the bubble into one element that a double tap reaches with nothing to do.
         importantForAccessibility="no"
+        delayLongPress={MENU_LONG_PRESS_MS}
         onLongPress={(event) => {
           onOpen({ kind: 'point', x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })
         }}

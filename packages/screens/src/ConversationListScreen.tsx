@@ -1,4 +1,4 @@
-import { requirePorts, routes, useNav } from '@session/app'
+import { flag, requirePorts, routes, useNav } from '@session/app'
 import type { Conversation } from '@session/client'
 import {
   useAccount,
@@ -10,12 +10,15 @@ import { formatConversationTime, tr, type ConversationTimeOptions } from '@sessi
 import { ELEMENT } from '@session/test-ids'
 import {
   Avatar,
+  elementMenuAnchor,
   FitText,
   GLYPH_MAX_SCALE,
   Icon,
   LABEL_MAX_SCALE,
   List,
   logical,
+  rowMenuActions,
+  rowMenuProps,
   Screen,
   SIZE_SCALE,
   SPACE_SCALE,
@@ -23,11 +26,21 @@ import {
   Text,
   textHeight,
   useFontScale,
+  useListRowStop,
   XStack,
   YStack,
+  type ListRowActivate,
+  type ListRowMenu,
+  type MenuAnchor,
 } from '@session/ui'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 
+import {
+  ConversationListMenu,
+  useConversationMenuActions,
+  type ConversationMenuTarget,
+} from './ConversationListMenu'
+import { conversationMenuEntries, conversationRowActions } from './conversationMenuEntries'
 import { NetworkOverlay } from './NetworkOverlay'
 import { conversationRowState, type UnreadBadge, type UnreadTone } from './conversationRowState'
 import { conversationAvatarName, conversationTitle } from './conversationTitle'
@@ -185,6 +198,28 @@ export function ConversationListScreen({
     [nav, openConversationId],
   )
 
+  const [menu, setMenu] = useState<ConversationMenuTarget | null>(null)
+  const actionsFor = useConversationMenuActions(conversations, openConversationId)
+  const openMenu = useCallback((conversationId: string, anchor: MenuAnchor) => {
+    setMenu({ conversationId, anchor })
+  }, [])
+  // The keyboard's way in, against the row that has focus. A row's key is its conversation's id.
+  const openRowMenu: ListRowMenu = useCallback((key, row) => {
+    elementMenuAnchor(row, (anchor) => {
+      if (anchor !== null) setMenu({ conversationId: key, anchor })
+    })
+  }, [])
+  const activateRow: ListRowActivate = openConversation
+  const runMenuAction = useCallback(
+    (conversation: Conversation, id: string) => {
+      const entry = conversationMenuEntries(conversation, actionsFor(conversation)).find(
+        (candidate) => candidate.id === id,
+      )
+      if (entry?.kind === 'action' && entry.disabled !== true) entry.onSelect()
+    },
+    [actionsFor],
+  )
+
   // Every prop keeps its identity across a list change, so only the rows that changed, or
   // changed index, are drawn again.
   const renderRow = useCallback(
@@ -196,9 +231,11 @@ export function ConversationListScreen({
         timeFormats={timeFormats}
         open={conversation.id === openConversationId}
         onOpen={openConversation}
+        onMenu={openMenu}
+        onMenuAction={runMenuAction}
       />
     ),
-    [layout, timeFormats, openConversationId, openConversation],
+    [layout, timeFormats, openConversationId, openConversation, openMenu, runMenuAction],
   )
 
   return (
@@ -258,8 +295,12 @@ export function ConversationListScreen({
       <List
         data={conversations}
         itemHeight={layout.heightPx}
+        animatesReorder={!flag('disableAnimations')}
         keyExtractor={conversationKey}
         renderItem={renderRow}
+        rovingFocus="first"
+        onRowMenu={openRowMenu}
+        onRowActivate={activateRow}
         empty={
           <YStack flex={1} alignItems="center" justifyContent="center" padding="$xl">
             <Text tone="secondary" testID={ELEMENT.conversationList.empty}>
@@ -267,6 +308,15 @@ export function ConversationListScreen({
             </Text>
           </YStack>
         }
+      />
+
+      <ConversationListMenu
+        target={menu}
+        conversations={conversations}
+        actionsFor={actionsFor}
+        onClose={() => {
+          setMenu(null)
+        }}
       />
     </Screen>
   )
@@ -382,6 +432,8 @@ const ConversationRow = memo(function ConversationRow({
   timeFormats,
   open,
   onOpen,
+  onMenu,
+  onMenuAction,
 }: {
   conversation: Conversation
   index: number
@@ -389,9 +441,12 @@ const ConversationRow = memo(function ConversationRow({
   timeFormats: ConversationTimeOptions
   open: boolean
   onOpen: (id: string) => void
+  onMenu: (conversationId: string, anchor: MenuAnchor) => void
+  onMenuAction: (conversation: Conversation, id: string) => void
 }) {
   const title = conversationTitle(conversation)
   const selected = useHeldSelection(open)
+  const stop = useListRowStop()
   // Read for its change: a row that says a weekday or the time alone is redrawn when the day turns.
   useToday()
   const nowMs = Date.now()
@@ -420,6 +475,10 @@ const ConversationRow = memo(function ConversationRow({
         selected.hold()
         onOpen(conversation.id)
       }}
+      {...rowMenuProps((anchor) => {
+        onMenu(conversation.id, anchor)
+      })}
+      {...stop}
       aria-selected={open}
       testID={ELEMENT.conversationList.row(index)}
     >
@@ -468,6 +527,9 @@ const ConversationRow = memo(function ConversationRow({
             numberOfLines={1}
             flexShrink={1}
             minWidth={0}
+            {...rowMenuActions(conversationRowActions(conversation), (id) => {
+              onMenuAction(conversation, id)
+            })}
             testID={ELEMENT.conversationList.rowName}
           >
             {title}

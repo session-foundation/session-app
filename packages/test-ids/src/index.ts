@@ -43,6 +43,13 @@ export const ELEMENT = {
     rowPinned: 'conversation-row-pinned',
     rowMuted: 'conversation-row-muted',
     empty: 'conversation-list-empty',
+    /** Asks before a conversation is deleted from its row's menu. */
+    deleteDialog: 'conversation-delete-dialog',
+    deleteConfirm: 'conversation-delete-confirm',
+    deleteCancel: 'conversation-delete-cancel',
+    /** Says the pins are full, in place of pinning another. */
+    pinLimitDialog: 'conversation-pin-limit-dialog',
+    pinLimitOkay: 'conversation-pin-limit-okay',
   },
   conversation: {
     screen: 'conversation',

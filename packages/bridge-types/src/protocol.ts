@@ -317,6 +317,12 @@ export type Command =
   | { type: 'setBlocked'; conversationId: ConversationId; blocked: boolean }
   | { type: 'setNickname'; conversationId: ConversationId; nickname?: string }
   | { type: 'setPriority'; conversationId: ConversationId; priority: number }
+  /**
+   * Marks a conversation unread without touching its read point, or clears that mark, and answers
+   * `ok`. The mark is synced to the account's other devices and arrives back as the conversation's
+   * `markedUnread`. Reading the conversation (`markRead`) clears it too.
+   */
+  | { type: 'setMarkedUnread'; conversationId: ConversationId; unread: boolean }
   | { type: 'approveConversation'; conversationId: ConversationId }
   | { type: 'deleteConversation'; conversationId: ConversationId; keepMessages: boolean }
   // Messages

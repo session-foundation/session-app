@@ -169,6 +169,7 @@ export function TranscriptList<T>({
   testID,
   rovingFocus,
   onRowMenu,
+  onRowActivate,
   handle,
   onStartReached,
   moreBefore = false,
@@ -364,6 +365,7 @@ export function TranscriptList<T>({
   const { focus, renderRow, withFocus } = useRovingRows({
     rovingFocus,
     onRowMenu,
+    onRowActivate,
     inverted: false,
     data,
     renderItem: renderMeasured,
