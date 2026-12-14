@@ -141,7 +141,8 @@ void rekey_database(
                 conn.sql.getHandle(), raw.text.data(), static_cast<int>(raw.text.size()));
         rc != SQLITE_OK)
         throw std::runtime_error{"the database could not be rekeyed: "s + sqlite3_errstr(rc)};
-    conn.sql.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    // Not checked: the rekey has committed, and a checkpoint that cannot run now runs later.
+    conn.sql.tryExec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
 }  // namespace session_bridge

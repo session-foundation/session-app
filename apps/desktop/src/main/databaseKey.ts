@@ -11,7 +11,14 @@ export interface KeySealer {
   decryptString(encrypted: Buffer): string
 }
 
-const KEY_FILE = 'db-key.bin'
+export const KEY_FILE = 'db-key.bin'
+/**
+ * Present while an app password is set, or being set: its database key is the password, and
+ * KEY_FILE goes once the rekey to it is done. See `appPassword.ts`.
+ */
+export const PASSWORD_MARKER = 'db-password'
+/** Where a password's removal seals the new key before the rekey to it, until that is done. */
+export const NEW_KEY_FILE = 'db-key.bin.new'
 const KEY_BYTES = 32
 /** How a key is sealed: hex, as mobile stores it in the keychain. */
 const HEX_KEY = /^[0-9a-f]{64}$/i
@@ -43,19 +50,25 @@ function errorCode(error: unknown): string {
  * screen: see `replaceDatabase`.
  *
  * safeStorage degrades to plaintext where there is no keyring - a bare Linux session, most
- * often - and says so. Encrypting anyway would be a claim we cannot keep; the fallback that
- * belongs here is the argon2id password path the bridge already supports, which needs a
- * screen to ask on and so waits for onboarding.
+ * often - and says so. Encrypting anyway would be a claim we cannot keep; an app password is what
+ * takes the key off the disk there: see `appPassword.ts`.
  */
 export function resolveDatabaseKey(dir: string, sealer: KeySealer): Uint8Array {
+  const key = readSealedKey(dir, KEY_FILE, sealer)
+  if (key !== null) return key
+  if (existsSync(databasePaths(dir).dbPath)) throw keyMissing()
+  return mintDatabaseKey(dir, sealer)
+}
+
+/** The key sealed in `dir/name`, or null where there is no such file. */
+export function readSealedKey(dir: string, name: string, sealer: KeySealer): Uint8Array | null {
   let stored: Buffer
   try {
-    stored = readFileSync(join(dir, KEY_FILE))
+    stored = readFileSync(join(dir, name))
   } catch (error) {
     const code = errorCode(error)
-    if (code !== 'ENOENT') throw keyUnavailable(`${KEY_FILE} could not be read (${code})`)
-    if (existsSync(databasePaths(dir).dbPath)) throw keyMissing()
-    return mintDatabaseKey(dir, sealer)
+    if (code !== 'ENOENT') throw keyUnavailable(`${name} could not be read (${code})`)
+    return null
   }
 
   if (!sealer.isEncryptionAvailable()) {
@@ -63,7 +76,7 @@ export function resolveDatabaseKey(dir: string, sealer: KeySealer): Uint8Array {
     // was sealed by a keyring that is not there now, and may be again.
     if (stored.length !== KEY_BYTES) {
       throw keyUnavailable(
-        `safeStorage is unavailable, and ${KEY_FILE} was sealed with it (${String(stored.length)} bytes)`,
+        `safeStorage is unavailable, and ${name} was sealed with it (${String(stored.length)} bytes)`,
       )
     }
     return new Uint8Array(stored)
@@ -73,7 +86,7 @@ export function resolveDatabaseKey(dir: string, sealer: KeySealer): Uint8Array {
   try {
     encoded = sealer.decryptString(stored)
   } catch (error) {
-    throw keyUnavailable(`safeStorage could not unseal ${KEY_FILE} (${errorCode(error)})`)
+    throw keyUnavailable(`safeStorage could not unseal ${name} (${errorCode(error)})`)
   }
   // Hex first: Node's base64 decoder accepts a hex string too, and reads it as the wrong bytes.
   const key = HEX_KEY.test(encoded) ? Buffer.from(encoded, 'hex') : Buffer.from(encoded, 'base64')
@@ -84,13 +97,13 @@ export function resolveDatabaseKey(dir: string, sealer: KeySealer): Uint8Array {
 }
 
 /**
- * Writes a new key for `dir`. `wx`, so it refuses to write over a key that is there: the one way a
- * key is lost is by being replaced.
+ * Writes a new key for `dir`, to `name`. `wx`, so it refuses to write over a key that is there:
+ * the one way a key is lost is by being replaced.
  */
-function mintDatabaseKey(dir: string, sealer: KeySealer): Uint8Array {
+export function mintDatabaseKey(dir: string, sealer: KeySealer, name = KEY_FILE): Uint8Array {
   const key = randomBytes(KEY_BYTES)
   writeFileSync(
-    join(dir, KEY_FILE),
+    join(dir, name),
     sealer.isEncryptionAvailable() ? sealer.encryptString(key.toString('hex')) : key,
     { mode: 0o600, flag: 'wx' },
   )
@@ -110,6 +123,9 @@ export function replaceDatabase(dir: string, sealer: KeySealer): void {
   for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, cacheDir]) {
     rmSync(path, { recursive: true, force: true })
   }
-  rmSync(join(dir, KEY_FILE), { recursive: true, force: true })
+  // A password went with the database it locked.
+  for (const name of [KEY_FILE, NEW_KEY_FILE, PASSWORD_MARKER]) {
+    rmSync(join(dir, name), { recursive: true, force: true })
+  }
   mintDatabaseKey(dir, sealer)
 }
