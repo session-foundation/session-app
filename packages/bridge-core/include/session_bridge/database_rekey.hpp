@@ -22,6 +22,12 @@ struct WrongDatabaseKey : std::runtime_error {
 /// Overwrites the key's bytes, for a holder about to let it go.
 void wipe(DatabaseKey& key);
 
+/// Whether `key` opens the database at `db_path`. False where there is none; never creates one.
+///
+/// For finding which key an interrupted rekey left in force. Opening with a password hashes it, so
+/// this takes as long as an unlock.
+bool database_opens_with(const std::filesystem::path& db_path, const DatabaseKey& key);
+
 /// Changes the key of the database at `db_path` from `from` to `to`.
 ///
 /// **Only while nothing else has the database open**: SQLite3MC rekeys through one connection, and

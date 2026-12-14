@@ -6,7 +6,12 @@ import { join } from 'node:path'
 import type { Frame, Response } from '@session/bridge-types'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createNodeBridgeTransport, rekeyDatabase, WRONG_DATABASE_KEY } from '#src/index'
+import {
+  createNodeBridgeTransport,
+  databaseOpensWith,
+  rekeyDatabase,
+  WRONG_DATABASE_KEY,
+} from '#src/index'
 
 /**
  * Changing a database's key, as setting, changing and removing the desktop app password do: each
@@ -105,6 +110,18 @@ describeAddon('rekeyDatabase', () => {
       code: WRONG_DATABASE_KEY,
     })
     expect(await accountIn(dir, path, PASSWORD)).toBe(account)
+  })
+
+  it('says which key opens a database, without creating one', async () => {
+    const path = join(dir, 'probe.db')
+    expect(await databaseOpensWith(path, RAW)).toBe(false)
+    expect(existsSync(path)).toBe(false)
+
+    await accountIn(dir, path, RAW)
+    await rekeyDatabase(path, RAW, PASSWORD)
+    expect(await databaseOpensWith(path, PASSWORD)).toBe(true)
+    expect(await databaseOpensWith(path, RAW)).toBe(false)
+    expect(await databaseOpensWith(path, NEW_PASSWORD)).toBe(false)
   })
 
   it('creates no database where there is none', async () => {

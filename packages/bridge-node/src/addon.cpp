@@ -661,6 +661,46 @@ class RekeyWorker : public Napi::AsyncWorker {
     bool _wrong_key = false;
 };
 
+/// `databaseOpensWith(dbPath, key) -> Promise<boolean>`: see `database_opens_with`. Off the
+/// JavaScript thread, since a password is hashed to try it.
+class OpensWithWorker : public Napi::AsyncWorker {
+  public:
+    OpensWithWorker(Napi::Env env, std::filesystem::path db_path, session_bridge::DatabaseKey key) :
+            Napi::AsyncWorker{env},
+            _deferred{Napi::Promise::Deferred::New(env)},
+            _db_path{std::move(db_path)},
+            _key{std::move(key)} {}
+
+    ~OpensWithWorker() override { session_bridge::wipe(_key); }
+
+    Napi::Promise promise() const { return _deferred.Promise(); }
+
+    void Execute() override { _opens = session_bridge::database_opens_with(_db_path, _key); }
+
+    void OnOK() override { _deferred.Resolve(Napi::Boolean::New(Env(), _opens)); }
+
+    void OnError(const Napi::Error& error) override { _deferred.Reject(error.Value()); }
+
+  private:
+    Napi::Promise::Deferred _deferred;
+    std::filesystem::path _db_path;
+    session_bridge::DatabaseKey _key;
+    bool _opens = false;
+};
+
+Napi::Value DatabaseOpensWith(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString())
+        throw Napi::TypeError::New(env, "databaseOpensWith(dbPath, key)");
+    auto* worker = new OpensWithWorker{
+            env,
+            session_bridge::utf8_path(info[0].As<Napi::String>().Utf8Value()),
+            database_key_of(env, info[1])};
+    auto promise = worker->promise();
+    worker->Queue();
+    return promise;
+}
+
 /// `rekeyDatabase(dbPath, from, to) -> Promise<void>`: see `rekey_database`. Rejects with
 /// `code: 'wrongKey'` when `from` does not open the database.
 Napi::Value RekeyDatabase(const Napi::CallbackInfo& info) {
@@ -691,6 +731,8 @@ static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
     exports.Set("formatLogPrefix", Napi::Function::New<FormatLogPrefix>(env, "formatLogPrefix"));
     exports.Set("escapeLogMessage", Napi::Function::New<EscapeLogMessage>(env, "escapeLogMessage"));
     exports.Set("rekeyDatabase", Napi::Function::New<RekeyDatabase>(env, "rekeyDatabase"));
+    exports.Set(
+            "databaseOpensWith", Napi::Function::New<DatabaseOpensWith>(env, "databaseOpensWith"));
     return SessionBridge::Init(env, exports);
 }
 

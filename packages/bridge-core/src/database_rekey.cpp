@@ -91,6 +91,16 @@ void wipe(DatabaseKey& key) {
     std::visit([](auto& k) { sodium_memzero(k.data(), k.size()); }, key);
 }
 
+bool database_opens_with(const std::filesystem::path& db_path, const DatabaseKey& key) {
+    std::error_code ec;
+    if (!std::filesystem::exists(db_path, ec))
+        return false;
+    const bool plaintext_header = opens_with_plaintext_header(db_path, false);
+    if (plaintext_header && std::holds_alternative<std::string>(key))
+        return false;
+    return open_with(db_path, key, plaintext_header).has_value();
+}
+
 void rekey_database(
         const std::filesystem::path& db_path, const DatabaseKey& from, const DatabaseKey& to) {
     std::error_code ec;

@@ -56,6 +56,7 @@ interface Addon {
   ) => NativeBridge
   planDecode: (bytes: Uint8Array) => DecodePlan
   rekeyDatabase: (dbPath: string, from: DatabaseKey, to: DatabaseKey) => Promise<void>
+  databaseOpensWith: (dbPath: string, key: DatabaseKey) => Promise<boolean>
 }
 
 /** What a database opens with: the random key kept in the OS keyring, or the person's password. */
@@ -90,6 +91,18 @@ export function rekeyDatabase(
   addonPath?: string,
 ): Promise<void> {
   return loadAddon(addonPath).rekeyDatabase(dbPath, from, to)
+}
+
+/**
+ * Whether `key` opens the database at `dbPath`, for finding which key an interrupted rekey left in
+ * force. False where there is none, and creates nothing. As slow as an unlock for a password.
+ */
+export function databaseOpensWith(
+  dbPath: string,
+  key: DatabaseKey,
+  addonPath?: string,
+): Promise<boolean> {
+  return loadAddon(addonPath).databaseOpensWith(dbPath, key)
 }
 
 /**
