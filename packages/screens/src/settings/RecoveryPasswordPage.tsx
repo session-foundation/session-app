@@ -18,6 +18,7 @@ import {
 } from '@session/ui'
 import { useEffect, useState } from 'react'
 
+import type { ConfirmOwner } from '../confirmOwner'
 import { LocalizedText } from '../LocalizedText'
 import { RecoveryPasswordCopy } from './RecoveryPasswordCopy'
 import { ShareableQrCode } from './ShareableQrCode'
@@ -175,24 +176,12 @@ function Words({ words }: { words: string[] }) {
 /** Whether the row's load is under way, so a second press while it runs opens nothing more. */
 let opening = false
 
-/**
- * Opens the recovery password once it has loaded, as legacy iOS does: the page arrives laid out
- * rather than growing when the words come, and a failure is said in place of it. Pushed onto the
- * open modal from Settings; presented as a modal of its own from anywhere else.
- *
- * Opening it is what saves the recovery password as far as the "Secure your account" prompt is
- * concerned, wherever it is opened from.
- *
- * The words and the seed are held by the page alone, never in the store or a log: a string in
- * JavaScript cannot be wiped, so the fewer places hold one the better.
- */
-export function openRecoveryPassword(
+/** Loads the recovery password and opens it, once the owner check has passed. */
+function showRecoveryPassword(
   modals: Modals,
   actions: SessionActions,
-  how: 'push' | 'present' = 'push',
+  how: 'push' | 'present',
 ): void {
-  if (opening) return
-  opening = true
   // Kept out of screenshots, and the modal host's dialog made afresh, before the page is in it: a
   // tablet's Settings dialog takes the flag only when it is made, and the page must not draw a
   // frame in one made without. This hold ends once the page is pushed; the page takes its own,
@@ -250,6 +239,39 @@ export function openRecoveryPassword(
 }
 
 /**
+ * Opens the recovery password once it has loaded, as legacy iOS does: the page arrives laid out
+ * rather than growing when the words come, and a failure is said in place of it. Pushed onto the
+ * open modal from Settings; presented as a modal of its own from anywhere else.
+ *
+ * Opening it is what saves the recovery password as far as the "Secure your account" prompt is
+ * concerned, wherever it is opened from.
+ *
+ * The words and the seed are held by the page alone, never in the store or a log: a string in
+ * JavaScript cannot be wiped, so the fewer places hold one the better.
+ *
+ * `confirm` comes first, and nothing loads until it answers: the app password on desktop, or the
+ * device's authentication on a phone with app lock on (`useConfirmOwner`).
+ */
+export function openRecoveryPassword(
+  modals: Modals,
+  actions: SessionActions,
+  confirm: ConfirmOwner,
+  how: 'push' | 'present' = 'push',
+): void {
+  if (opening) return
+  opening = true
+  confirm('recoveryPassword')
+    .catch(() => false)
+    .then((confirmed) => {
+      if (confirmed) showRecoveryPassword(modals, actions, how)
+      else opening = false
+    })
+    .catch(() => {
+      opening = false
+    })
+}
+
+/**
  * The recovery password: the words, or the QR code of the seed they encode, and hiding it for
  * good. A child screen; the settings modal supplies the chrome. See `openRecoveryPassword`.
  */
@@ -261,8 +283,6 @@ export function RecoveryPasswordPage({
   /** Which the page opens on. The QR code is for the catalog, which has no press to get there. */
   initialView?: 'words' | 'qr' | undefined
 }) {
-  // TODO: the legacy desktop client asks for the app password before showing this, where one is
-  // set. There is no app password yet; ask for it here once there is.
   const actions = useSessionActions()
   const modals = useModals()
   const toasts = useToast()

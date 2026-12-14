@@ -5,7 +5,7 @@ import {
   type AppLockFailure,
   type AppLockPort,
 } from '@session/app'
-import { PENDING_COPY, tr } from '@session/localization'
+import { tr } from '@session/localization'
 import { useAppLocked, useSessionActions } from '@session/state'
 import { ELEMENT } from '@session/test-ids'
 import {
@@ -21,25 +21,9 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import { TextButton } from '../TextButton'
+import { failureCopy } from './failureCopy'
 
 const ID = ELEMENT.appLock
-
-/**
- * What the screen says about a prompt that failed: legacy iOS's messages. The no-passcode one names
- * iOS Settings, so Android has its own.
- */
-function failureCopy(failure: AppLockFailure, unlockNames: AppLockPort['unlockNames']) {
-  switch (failure) {
-    case 'lockout':
-      return tr('authenticateFailedTooManyAttempts')
-    case 'notAvailable':
-      return unlockNames === 'apple'
-        ? tr('lockAppEnablePasscode')
-        : PENDING_COPY.appLockSetScreenLock
-    case 'failed':
-      return tr('authenticateFailed')
-  }
-}
 
 interface AppLockViewProps {
   onUnlock: () => void

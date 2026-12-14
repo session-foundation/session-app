@@ -89,6 +89,7 @@ declare global {
       changeAppPassword(current: string, next: string): Promise<boolean>
       /** False when `current` is not the password. */
       removeAppPassword(current: string): Promise<boolean>
+      checkAppPassword(password: string): Promise<boolean>
       /** `process.platform`: `darwin`, `win32`, `linux`. */
       readonly platform: string
       /** The Help menu's Keyboard Shortcuts; returns the unsubscribe. */

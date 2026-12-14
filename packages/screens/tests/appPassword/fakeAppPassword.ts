@@ -27,6 +27,10 @@ export function fakeAppPassword(
       password = next
       return Promise.resolve(true)
     },
+    check: (typed) => {
+      calls.push('check')
+      return Promise.resolve(typed === password)
+    },
     remove: (current) => {
       calls.push('remove')
       if (current !== password) return Promise.resolve(false)

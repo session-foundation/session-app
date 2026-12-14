@@ -121,6 +121,10 @@ export function appPasswordService({
       })
     },
 
+    check(password: string): Promise<boolean> {
+      return rekeyer.opensWith(dbPath, { password })
+    },
+
     async remove(currentPassword: string): Promise<boolean> {
       if (!(await rekeyer.opensWith(dbPath, { password: currentPassword }))) return false
       return run(async (current) => {
@@ -179,6 +183,10 @@ export function serveAppPassword(
   ipc.handle('app-password:change', (event, current: unknown, next: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return false
     return service().change(password(current), password(next))
+  })
+  ipc.handle('app-password:check', (event, value: unknown) => {
+    if (!isFromAppFrame(event.senderFrame, appUrl)) return false
+    return service().check(password(value))
   })
   ipc.handle('app-password:remove', (event, current: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return false

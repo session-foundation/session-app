@@ -32,6 +32,7 @@ import { ConversationsPage } from './ConversationsPage'
 import { DeveloperSettingsPage, developerScreen } from './DeveloperSettingsPage'
 import { HelpPage } from './HelpPage'
 import { NotificationsPage } from './notifications/NotificationsPage'
+import { useConfirmOwner } from '../confirmOwner'
 import { openRecoveryPassword } from './RecoveryPasswordPage'
 import { SessionInfo } from './SessionInfo'
 import { endAfterClear } from '../endAfterClear'
@@ -139,6 +140,7 @@ export function SettingsRootPage() {
   const account = useAccount()
   const actions = useSessionActions()
   const modals = useModals()
+  const confirmOwner = useConfirmOwner()
   const nav = useNav()
   const networkStatus = useNetworkStatus()
 
@@ -268,7 +270,7 @@ export function SettingsRootPage() {
               icon: RecoveryPasswordShield,
               testID: row('recovery-password'),
               onPress: () => {
-                openRecoveryPassword(modals, actions)
+                openRecoveryPassword(modals, actions, confirmOwner)
               },
             } satisfies RowSpec,
           ]),

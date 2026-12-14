@@ -230,6 +230,8 @@ describe('screen copy', () => {
       'appLockTimeout',
       'appLockTimeoutChoice',
       'appLockSetScreenLock',
+      'authenticateToViewRecoveryPassword',
+      'authenticateToTurnOffAppLock',
     ])
   })
 })
