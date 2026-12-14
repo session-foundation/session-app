@@ -55,7 +55,15 @@ interface Addon {
     onFrame: (frame: Frame) => void,
   ) => NativeBridge
   planDecode: (bytes: Uint8Array) => DecodePlan
+  rekeyDatabase: (dbPath: string, from: DatabaseKey, to: DatabaseKey) => Promise<void>
+  databaseOpensWith: (dbPath: string, key: DatabaseKey) => Promise<boolean>
 }
+
+/** What a database opens with: the random key kept in the OS keyring, or the person's password. */
+export type DatabaseKey = { rawKey: Uint8Array } | { password: string }
+
+/** The rejection's code when the key a rekey was asked to open with does not open the database. */
+export const WRONG_DATABASE_KEY = 'wrongKey'
 
 const require = createRequire(import.meta.url)
 
@@ -67,6 +75,34 @@ function loadAddon(explicitPath: string | undefined): Addon {
     process.env['SESSION_BRIDGE_ADDON'] ??
     require.resolve('@session/bridge-node/addon')
   return require(path) as Addon
+}
+
+/**
+ * Changes the key of the database at `dbPath` from `from` to `to`, off the main thread.
+ *
+ * **Only with no bridge open on it**: close the bridge first and open a new one on `to` after.
+ * Rejects with `code: WRONG_DATABASE_KEY` when `from` does not open it, having changed nothing.
+ * Cut off part way, the database still opens with `from`, so keep that until this resolves.
+ */
+export function rekeyDatabase(
+  dbPath: string,
+  from: DatabaseKey,
+  to: DatabaseKey,
+  addonPath?: string,
+): Promise<void> {
+  return loadAddon(addonPath).rekeyDatabase(dbPath, from, to)
+}
+
+/**
+ * Whether `key` opens the database at `dbPath`, for finding which key an interrupted rekey left in
+ * force. False where there is none, and creates nothing. As slow as an unlock for a password.
+ */
+export function databaseOpensWith(
+  dbPath: string,
+  key: DatabaseKey,
+  addonPath?: string,
+): Promise<boolean> {
+  return loadAddon(addonPath).databaseOpensWith(dbPath, key)
 }
 
 /**

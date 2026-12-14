@@ -76,6 +76,12 @@ export function useStartupError(): string | null {
   return useStore(store, (state) => state.startupError)
 }
 
+/** Whether the start is waiting for the desktop app password. */
+export function useDatabaseLocked(): boolean {
+  const store = useSessionStore()
+  return useStore(store, (state) => state.databaseLocked)
+}
+
 /** What kind of failed start `useStartupError` is, or null while there is none. */
 export function useStartupFailureKind(): StartupFailureKind | null {
   const store = useSessionStore()

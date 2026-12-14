@@ -88,6 +88,7 @@ add_library(session-bridge-core STATIC
     src/client_bridge.cpp
     src/convert.cpp
     src/database_header.cpp
+    src/database_rekey.cpp
     src/decode_plan.cpp
     src/mark_downloaded.cpp
     src/log_sweep.cpp

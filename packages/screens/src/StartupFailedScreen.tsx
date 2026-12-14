@@ -2,9 +2,9 @@ import { appLog, requirePorts } from '@session/app'
 import { tr } from '@session/localization'
 import { isClearable, useAccount, useSessionActions, type StartupFailureKind } from '@session/state'
 import { ELEMENT } from '@session/test-ids'
-import { Button, Icon, Screen, Text, useModals, XStack, YStack, type Modals } from '@session/ui'
-import { useState } from 'react'
+import { Button, Icon, Screen, Text, useModals, XStack, YStack } from '@session/ui'
 
+import { confirmClearDevice } from './confirmClearDevice'
 import { clearAfterStartupFailure } from './endAfterClear'
 import { LocalizedText } from './LocalizedText'
 import { TextButton } from './TextButton'
@@ -37,6 +37,12 @@ function explanation(kind: StartupFailureKind): string {
     case 'noBridge':
       return tr('errorUnknown')
   }
+}
+
+const CLEAR_IDS = {
+  dialog: ELEMENT.startupFailed.confirmClear,
+  confirm: ELEMENT.startupFailed.confirmClearButton,
+  cancel: ELEMENT.startupFailed.cancelClear,
 }
 
 /**
@@ -113,9 +119,14 @@ export function StartupFailedScreen({ error, kind }: StartupFailedScreenProps) {
               testID={ELEMENT.startupFailed.clear}
               onPress={() => {
                 logPress('clear device', kind)
-                confirmClear(modals, kind, () =>
-                  clearAfterStartupFailure(() => actions.clearDeviceData(), accountLoaded),
-                )
+                confirmClearDevice(modals, {
+                  ids: CLEAR_IDS,
+                  log: (control) => {
+                    logPress(control, kind)
+                  },
+                  clear: () =>
+                    clearAfterStartupFailure(() => actions.clearDeviceData(), accountLoaded),
+                })
               }}
             />
           ) : null}
@@ -169,82 +180,5 @@ function FailureReason({ error, kind }: { error: string; kind: StartupFailureKin
         icon={<Icon name="copy" size="sm" color="$textSecondary" />}
       />
     </XStack>
-  )
-}
-
-/**
- * Asks before clearing, as every other destructive confirmation does: Clear beside Cancel, under
- * what is about to be lost and the one thing that can bring the account back.
- */
-function confirmClear(modals: Modals, kind: StartupFailureKind, clear: () => Promise<void>): void {
-  const id = modals.present({
-    kind: 'alert',
-    testID: ELEMENT.startupFailed.confirmClear,
-    // No cross: somebody deciding whether to erase their account should read the word Cancel.
-    showClose: false,
-    initial: {
-      title: tr('clearDevice'),
-      render: () => (
-        <LocalizedText
-          text={tr('databaseErrorClearDeviceWarning')}
-          size="$body"
-          textAlign="center"
-        />
-      ),
-      footer: () => <ClearActions modals={modals} id={id} kind={kind} clear={clear} />,
-    },
-  })
-}
-
-/** Locked while the clear runs, so nothing can look like a cancel of what is already happening. */
-function ClearActions({
-  modals,
-  id,
-  kind,
-  clear,
-}: {
-  modals: Modals
-  id: string
-  kind: StartupFailureKind
-  clear: () => Promise<void>
-}) {
-  const [running, setRunning] = useState(false)
-  return (
-    <>
-      <Button
-        variant="ghost"
-        fill
-        borderRadius="$none"
-        destructive
-        disabled={running}
-        testID={ELEMENT.startupFailed.confirmClearButton}
-        onPress={() => {
-          logPress('confirm clear', kind)
-          setRunning(true)
-          modals.lock(id)
-          // A failure is shown by the screen itself: the store sets it as the reason.
-          void clear()
-            .catch(() => {})
-            .finally(() => {
-              modals.dismissAll()
-            })
-        }}
-      >
-        {tr('clear')}
-      </Button>
-      <Button
-        variant="ghost"
-        fill
-        borderRadius="$none"
-        disabled={running}
-        testID={ELEMENT.startupFailed.cancelClear}
-        onPress={() => {
-          logPress('cancel clear', kind)
-          modals.dismiss(id)
-        }}
-      >
-        {tr('cancel')}
-      </Button>
-    </>
   )
 }

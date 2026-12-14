@@ -132,6 +132,19 @@ contextBridge.exposeInMainWorld('sessionDesktop', {
   exportLogs: (name: string, parts: unknown): Promise<boolean> =>
     ipcRenderer.invoke('log:export', name, parts),
   diagnostics: (): Promise<unknown> => ipcRenderer.invoke('log:diagnostics'),
+  /**
+   * The app password; see main's appPasswordService.ts. Each change resolves once the database is
+   * open again, on the new key or, where it failed, the old one.
+   */
+  appPasswordStatus: (): Promise<unknown> => ipcRenderer.invoke('app-password:status'),
+  unlockDatabase: (password: string): Promise<boolean> =>
+    ipcRenderer.invoke('app-password:unlock', password),
+  setAppPassword: (password: string): Promise<void> =>
+    ipcRenderer.invoke('app-password:set', password),
+  changeAppPassword: (current: string, next: string): Promise<boolean> =>
+    ipcRenderer.invoke('app-password:change', current, next),
+  removeAppPassword: (current: string): Promise<boolean> =>
+    ipcRenderer.invoke('app-password:remove', current),
   /** Which operating system, for naming the keys as its keyboards print them. */
   platform: process.platform,
   /** The Help menu's Keyboard Shortcuts, until the returned function is called. */

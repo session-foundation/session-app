@@ -1,5 +1,5 @@
 import type { NotificationTap } from '@session/app'
-import type { QrMark, WithSpan } from '@session/basic-types'
+import type { AppPasswordStatus, QrMark, WithSpan } from '@session/basic-types'
 import type { DiagnosticsSnapshot, ExportPart, LogFileInfo } from '@session/logging'
 
 // The type imports make this a module, so what it declares for the page is declared global.
@@ -80,6 +80,15 @@ declare global {
       exportLogs(name: string, parts: readonly ExportPart[]): Promise<boolean>
       /** What main's `log:diagnostics` handler returns, typed alike on both sides. */
       diagnostics(): Promise<DiagnosticsSnapshot>
+      /** Null only for a call from outside the app's frame, which the page never is. */
+      appPasswordStatus(): Promise<AppPasswordStatus | null>
+      /** False for a password that does not open the database. */
+      unlockDatabase(password: string): Promise<boolean>
+      setAppPassword(password: string): Promise<void>
+      /** False when `current` is not the password. */
+      changeAppPassword(current: string, next: string): Promise<boolean>
+      /** False when `current` is not the password. */
+      removeAppPassword(current: string): Promise<boolean>
       /** `process.platform`: `darwin`, `win32`, `linux`. */
       readonly platform: string
       /** The Help menu's Keyboard Shortcuts; returns the unsubscribe. */

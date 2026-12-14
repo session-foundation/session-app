@@ -5,7 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // The default import plus a destructure is the form that works under both loaders.
 import electron from 'electron'
 
-const { app, BrowserWindow, Menu, MessageChannelMain, clipboard, session, shell } = electron
+const { app, BrowserWindow, Menu, MessageChannelMain, clipboard, safeStorage, session, shell } =
+  electron
 
 import {
   createKeylessTransport,
@@ -16,7 +17,8 @@ import {
 import { isCrowdinLocale, setLocale } from '@session/localization'
 
 import { appMenuTemplate } from './appMenu'
-import { createBridge, replaceDatabaseAndCreateBridge, type Bridge } from './bridge'
+import { appPasswordService, serveAppPassword, type AppPasswordService } from './appPasswordService'
+import { openBridge, replaceDatabaseAndOpenBridge, type Bridge, type OpenedBridge } from './bridge'
 import { installDevLauncher } from './devLauncher'
 import { editMenuItems } from './editMenu'
 import { serveFiles } from './files'
@@ -161,6 +163,15 @@ function refusingBridge(reason: string): Bridge {
   }
 }
 
+/** The app password's calls on main's bridge; null while it could not be made. */
+let passwords: AppPasswordService | null = null
+
+/** The app password's calls on `opened`, from now on: at start, or after a clear replaced it. */
+function servePasswords(opened: OpenedBridge): OpenedBridge {
+  passwords = appPasswordService({ ...opened, sealer: safeStorage, platform: process.platform })
+  return opened
+}
+
 /**
  * A bridge that could not be made for want of its key, standing in for one until a confirmed clear
  * replaces the database and opens the real one: see `createKeylessTransport`. Media is refused
@@ -172,7 +183,7 @@ function refusingBridge(reason: string): Bridge {
 function keylessBridge(failure: DatabaseKeyError): Bridge {
   let opened: Bridge | null = null
   const transport = createKeylessTransport(failure, async () => {
-    const replaced = await replaceDatabaseAndCreateBridge()
+    const replaced = (await replaceDatabaseAndOpenBridge().then(servePasswords)).bridge
     opened = replaced
     startFailed = false
     void openLogs().then(({ logger }) => {
@@ -211,7 +222,6 @@ function keylessBridge(failure: DatabaseKeyError): Bridge {
  * window is wired to it, and it is closed when the app quits.
  */
 let bridge: Bridge | null = null
-
 /** Per process, as the scheme's handler is: `protocol.handle` cannot tell windows apart. */
 const previews = new PreviewGrants()
 
@@ -220,16 +230,19 @@ async function requireBridge(): Promise<NonNullable<typeof bridge>> {
     // A bridge that cannot be made is answered for rather than thrown: every request the window
     // sends is refused with why, and the store shows the startup-failure screen. Thrown, it left
     // the app with no window at all.
-    bridge = await createBridge().catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error)
-      console.error(`[session] the bridge could not start: ${reason}`)
-      void openLogs().then(({ logger }) => {
-        logger.error('main', 'the bridge could not start', { reason })
-      })
-      startFailed = true
-      // A key that could not be had leaves something to clear with; anything else does not.
-      return error instanceof DatabaseKeyError ? keylessBridge(error) : refusingBridge(reason)
-    })
+    bridge = await openBridge().then(
+      (opened) => servePasswords(opened).bridge,
+      (error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error)
+        console.error(`[session] the bridge could not start: ${reason}`)
+        void openLogs().then(({ logger }) => {
+          logger.error('main', 'the bridge could not start', { reason })
+        })
+        startFailed = true
+        // A key that could not be had leaves something to clear with; anything else does not.
+        return error instanceof DatabaseKeyError ? keylessBridge(error) : refusingBridge(reason)
+      },
+    )
     logDatabase('open')
     // With the bridge rather than with a window: `protocol.handle` installs one handler for the
     // whole session, and the scheme has to outlive a window for the same reason the bridge does.
@@ -305,6 +318,7 @@ async function createWindow(): Promise<Electron.BrowserWindow> {
   const files = serveFiles(window, appUrl, previews)
   serveLogs(window, appUrl)
   serveNotifications(window, appUrl)
+  serveAppPassword(window, appUrl, () => passwords)
 
   // Rejects rather than resolving, so a refused copy is not reported to the person as done.
   ipc.handle('clipboard-write-text', async (event, text: unknown) => {

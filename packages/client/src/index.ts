@@ -9,6 +9,7 @@ export {
   DatabaseKeyError,
   KEY_INVALID,
   KEY_MISSING,
+  DATABASE_LOCKED,
   KEY_UNAVAILABLE,
   isDatabaseKeyCode,
   keyInvalid,

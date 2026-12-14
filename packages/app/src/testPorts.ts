@@ -124,6 +124,7 @@ export function memoryPorts(overrides: Partial<Ports> = {}): Ports {
     diagnostics: {
       snapshot: () => Promise.resolve({ ...unknownDiagnostics(), platform: 'test', locale: 'en' }),
     },
+    appPassword: null,
     ...overrides,
   }
 }

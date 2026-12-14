@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { SecureAccountPrompt } from '#src/SecureAccountPrompt'
 
+import { refreshAppPasswordStatus } from '#src/appPassword/appPasswordStatus'
+
+import { fakeAppPassword } from './appPassword/fakeAppPassword'
 import { renderScreen } from './support/render'
 
 const ID = ELEMENT.secureAccount
@@ -32,8 +35,10 @@ function draw(store: SessionStore): void {
   )
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   setPorts(memoryPorts())
+  // The status is kept between renders, as it is between screens: forget the last test's.
+  await refreshAppPasswordStatus()
 })
 
 afterEach(() => {
@@ -72,5 +77,23 @@ describe('SecureAccountPrompt', () => {
     draw(store)
     await expect.poll(() => store.getState().secureAccount.sentFiveMessages).toBe(true)
     expect(screen.queryByTestId(ID.banner)).toBeNull()
+  })
+
+  it('offers the app password where there is one, and drops it once set', async () => {
+    const port = fakeAppPassword(null, 'filesOnly')
+    setPorts(memoryPorts({ appPassword: port }))
+    const { store, bob } = await alice()
+    await store.actions.hideRecoveryPassword()
+    for (let i = 1; i <= 5; i++) await store.actions.send(bob, { body: `Message ${String(i)}` })
+    draw(store)
+    await userEvent.click(await screen.findByTestId(ID.setPassword))
+    for (const index of [0, 1])
+      await userEvent.type(screen.getByTestId(ELEMENT.appPassword.field(index)), 'hunter22')
+    await userEvent.click(screen.getByTestId(ELEMENT.appPassword.submit))
+
+    await expect.poll(() => port.password()).toBe('hunter22')
+    await expect.poll(() => screen.queryByTestId(ID.banner)).toBeNull()
+    // Back at the inbox: the page was a modal of its own.
+    expect(screen.queryByTestId(ELEMENT.appPassword.page)).toBeNull()
   })
 })

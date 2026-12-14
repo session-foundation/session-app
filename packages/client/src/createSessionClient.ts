@@ -19,7 +19,7 @@ import type {
   SessionEvent,
 } from '@session/bridge-types'
 
-import { isDatabaseKeyCode } from './databaseKey'
+import { DATABASE_LOCKED, isDatabaseKeyCode } from './databaseKey'
 import { BridgeClosedError, SessionClientError } from './errors'
 import { BRIDGE_UNAVAILABLE } from './refusingTransport'
 import type {
@@ -83,7 +83,9 @@ export function createSessionClient(transport: BridgeTransport): SessionClient {
         // A refusal from a bridge that could not be made, for want of a key or otherwise, is not
         // about the command that met it.
         const message =
-          response.code === BRIDGE_UNAVAILABLE || isDatabaseKeyCode(response.code)
+          response.code === BRIDGE_UNAVAILABLE ||
+          response.code === DATABASE_LOCKED ||
+          isDatabaseKeyCode(response.code)
             ? response.error
             : `${waiting.command}: ${response.error}`
         waiting.reject(new SessionClientError(message, response.code))

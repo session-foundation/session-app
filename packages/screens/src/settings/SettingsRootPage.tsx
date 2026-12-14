@@ -24,6 +24,7 @@ import {
 } from '@session/ui'
 import { useState } from 'react'
 
+import { PrivacyPage } from '../appPassword/PrivacyPage'
 import { PathPage } from '../path/PathPage'
 import { AccountHeader } from './AccountHeader'
 import { confirmLink } from './confirmLink'
@@ -148,6 +149,7 @@ export function SettingsRootPage() {
   const sessionId = account.sessionId
   const name = account.displayName ?? ''
   const shareText = requirePorts().share.shareText
+  const hasAppPassword = requirePorts().appPassword !== null
   const debugMode = useDebugMode()
   const recoveryPasswordHidden = useRecoveryPasswordHidden()
 
@@ -208,7 +210,19 @@ export function SettingsRootPage() {
       { label: tr('networkName'), icon: SessionTokenMark, testID: row('network') },
     ],
     [
-      { label: tr('sessionPrivacy'), icon: 'lockKeyhole', testID: row('privacy') },
+      {
+        label: tr('sessionPrivacy'),
+        icon: 'lockKeyhole',
+        testID: row('privacy'),
+        // Inert where there is no app password, which is all the page has so far.
+        ...(hasAppPassword
+          ? {
+              onPress: () => {
+                modals.push({ title: tr('sessionPrivacy'), render: () => <PrivacyPage /> })
+              },
+            }
+          : {}),
+      },
       {
         label: tr('sessionNotifications'),
         icon: 'volume',

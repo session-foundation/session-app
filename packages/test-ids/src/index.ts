@@ -284,6 +284,31 @@ export const ELEMENT = {
     cancelClear: 'startup-failed-cancel-clear',
   },
 
+  unlock: {
+    screen: 'unlock-screen',
+    input: 'unlock-password-input',
+    reveal: 'unlock-password-reveal',
+    error: 'unlock-password-error',
+    submit: 'unlock-button',
+    clear: 'unlock-clear-device',
+    confirmClear: 'unlock-confirm-clear',
+    confirmClearButton: 'unlock-confirm-clear-button',
+    cancelClear: 'unlock-cancel-clear',
+  },
+
+  appPassword: {
+    set: 'set-password',
+    change: 'change-password',
+    remove: 'remove-password',
+    page: 'password-page',
+    forgetWarning: 'password-forget-warning',
+    /** The page's fields, counted from 0 in the order they are drawn. */
+    field: (index: number) => `password-input-${index}` as const,
+    reveal: (index: number) => `password-reveal-${index}` as const,
+    error: (index: number) => `password-error-${index}` as const,
+    submit: 'password-page-submit',
+  },
+
   languagePicker: {
     trigger: 'language-picker',
     panel: 'language-picker-panel',

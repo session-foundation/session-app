@@ -30,6 +30,7 @@ export {
   useRequests,
   useSessionActions,
   useStartupFailureKind,
+  useDatabaseLocked,
   useStartupError,
   useUnreadRequestCount,
 } from './hooks'

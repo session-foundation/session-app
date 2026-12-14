@@ -1,5 +1,6 @@
 import type { AnyStory } from '@session/ui/catalog'
 
+import { APP_PASSWORD_SCENARIOS } from './appPassword'
 import { COMPOSER_SCENARIOS } from './composer'
 import { HEADER_SCENARIOS } from './header'
 import { MESSAGE_SCENARIOS } from './messages'
@@ -22,5 +23,6 @@ export const SCENARIOS: readonly AnyStory[] = [
   ...SETTINGS_SCENARIOS,
   ...SECURE_ACCOUNT_SCENARIOS,
   ...STARTUP_FAILED_SCENARIOS,
+  ...APP_PASSWORD_SCENARIOS,
   ...PAGE_STATUS_SCENARIOS,
 ]

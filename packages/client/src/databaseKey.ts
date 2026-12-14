@@ -13,6 +13,12 @@ export const KEY_MISSING = 'key.missing'
 /** What was read is not a key, so it can never open the database. */
 export const KEY_INVALID = 'key.invalid'
 
+/**
+ * The database's key is an app password, which nobody has typed yet. Not a failure: the start
+ * waits on the unlock screen. Desktop only; see `AppPasswordPort`.
+ */
+export const DATABASE_LOCKED = 'database.locked'
+
 export type DatabaseKeyCode = typeof KEY_UNAVAILABLE | typeof KEY_MISSING | typeof KEY_INVALID
 
 const CODES: readonly string[] = [KEY_UNAVAILABLE, KEY_MISSING, KEY_INVALID]
