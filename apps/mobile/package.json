@@ -53,6 +53,7 @@
     "expo-haptics": "catalog:",
     "expo-image-picker": "catalog:",
     "expo-linking": "catalog:",
+    "expo-local-authentication": "catalog:",
     "expo-media-library": "catalog:",
     "expo-router": "catalog:",
     "expo-secure-store": "catalog:",

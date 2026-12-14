@@ -118,6 +118,8 @@ setPorts(
     // Built by main from what only it can read.
     diagnostics: { snapshot: () => window.sessionDesktop.diagnostics() },
     // Main keeps the key and closes, rekeys and reopens the database: see appPasswordService.ts.
+    // The app password protects the database itself, which is what a desktop's disk needs.
+    appLock: null,
     appPassword: {
       status: async () => {
         const status = await window.sessionDesktop.appPasswordStatus()

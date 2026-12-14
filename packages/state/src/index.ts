@@ -31,6 +31,8 @@ export {
   useSessionActions,
   useStartupFailureKind,
   useDatabaseLocked,
+  useAppLock,
+  useAppLocked,
   useStartupError,
   useUnreadRequestCount,
 } from './hooks'
@@ -46,6 +48,8 @@ export {
 } from './secureAccount'
 export type { SecureAccountInputs, SecureAccountPage, SecureAccountProgress } from './secureAccount'
 export { classifyStartupFailure, isClearable } from './startupFailure'
+export { APP_LOCK_TIMEOUTS_SEC, locksOnReturn, parseAppLock } from './appLock'
+export type { AppLockSettings } from './appLock'
 export type { StartupFailureKind } from './startupFailure'
 export { DELIVERY_MODES, emptyState, emptyWindow, MAX_JUMPS, transferKey } from './types'
 export type {

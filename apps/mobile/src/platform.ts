@@ -3,6 +3,7 @@ import {
   memoryPorts,
   resolveBuildVariant,
   setPorts,
+  withAppLockHeld,
   type DeliveryModeOffer,
   type MediaPort,
 } from '@session/app'
@@ -26,6 +27,7 @@ import {
   lowPowerRows,
   osName,
 } from './logs'
+import { mobileAppLock } from './appLock'
 import { pickers } from './pickers'
 import { notificationSettings } from './notificationSettings'
 import { pushTokens } from './pushTokens'
@@ -210,7 +212,9 @@ const ports = memoryPorts({
   share: {
     // The platform's sheet, with the text alone: no title or subject, which iOS would drop and
     // Android would show as a heading above what was shared.
-    shareText: (text) => Share.share({ message: text }).then(() => undefined),
+    // The share sheet is held, as every system sheet here is: see `holdAppLock`.
+    shareText: (text) =>
+      withAppLockHeld(() => Share.share({ message: text })).then(() => undefined),
     // A file in the exports directory, as an exported log is, so Android's sheet can take it
     // through expo-sharing's content provider. Unlike a log it is deleted once the sheet is done
     // with it: a recovery password's code is the seed, and no copy of it may outlive the share.
@@ -221,7 +225,9 @@ const ports = memoryPorts({
       if (out.exists) out.delete()
       await out.write(qrCodePng(value, mark))
       try {
-        await Sharing.shareAsync(out.uri, { mimeType: 'image/png', UTI: 'public.png' })
+        await withAppLockHeld(() =>
+          Sharing.shareAsync(out.uri, { mimeType: 'image/png', UTI: 'public.png' }),
+        )
       } finally {
         if (out.exists) out.delete()
       }
@@ -277,10 +283,12 @@ const ports = memoryPorts({
             }
             const out = new File(exports, name)
             await nativeLogs.gzip(parts, plainPath(logDirectory.uri), plainPath(out.uri))
-            await Sharing.shareAsync(out.uri, {
-              mimeType: 'application/gzip',
-              UTI: 'org.gnu.gnu-zip-archive',
-            })
+            await withAppLockHeld(() =>
+              Sharing.shareAsync(out.uri, {
+                mimeType: 'application/gzip',
+                UTI: 'org.gnu.gnu-zip-archive',
+              }),
+            )
             return true
           },
     deliversBy: 'shareSheet',
@@ -288,6 +296,7 @@ const ports = memoryPorts({
   diagnostics: { snapshot: diagnosticsSnapshot },
   // The push extension opens the database with nobody there to type a password.
   appPassword: null,
+  appLock: mobileAppLock,
   // The same keychain item store.ts opens the database with, so there is one key.
   secureStore: {
     async getDatabaseKey() {

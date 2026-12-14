@@ -1,3 +1,4 @@
+import type { AppLockSettings } from './appLock'
 import type {
   AccountInfo,
   AttachmentRef,
@@ -74,6 +75,18 @@ export function useHydrated(): boolean {
 export function useStartupError(): string | null {
   const store = useSessionStore()
   return useStore(store, (state) => state.startupError)
+}
+
+/** App lock as this device has it set. */
+export function useAppLock(): AppLockSettings {
+  const store = useSessionStore()
+  return useStore(store, (state) => state.appLock)
+}
+
+/** Whether the screens are behind app lock. */
+export function useAppLocked(): boolean {
+  const store = useSessionStore()
+  return useStore(store, (state) => state.appLocked)
 }
 
 /** Whether the start is waiting for the desktop app password. */

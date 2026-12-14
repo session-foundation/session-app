@@ -119,6 +119,7 @@ export { ROW_TOUCH_TARGET } from './rowTouchTarget'
 export { Sheet, SheetSurface } from './Sheet'
 export type { SheetProps, SheetSurfaceProps } from './Sheet'
 export {
+  ModalCover,
   ModalStackProvider,
   useModalEntries,
   useModalNavigation,
@@ -233,6 +234,7 @@ export { FONT_ASSETS } from './fontAssets'
 export { ToastHost } from './ToastHost'
 export { ToastProvider, useToast, type Toasts } from './Toasts'
 export { LAUNCH_MARK_HEIGHT } from './brandMark'
+export { LaunchTheme } from './LaunchTheme'
 export { BRAND_GREEN } from '@session/theme-tokens'
 export { UpdateIndicator } from './UpdateIndicator'
 export type { UpdateIndicatorProps, UpdateStatus } from './UpdateIndicator.types'

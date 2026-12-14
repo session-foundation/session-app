@@ -296,6 +296,18 @@ export const ELEMENT = {
     cancelClear: 'unlock-cancel-clear',
   },
 
+  appLock: {
+    screen: 'app-lock-screen',
+    unlock: 'app-lock-unlock',
+    failure: 'app-lock-failure',
+    toggle: 'app-lock-toggle',
+    toggleSwitch: 'app-lock-toggle-switch',
+    timeout: 'app-lock-timeout',
+    timeoutChoice: (timeoutSec: number) => `app-lock-timeout-${timeoutSec}` as const,
+    noPasscode: 'app-lock-no-passcode',
+    noPasscodeOk: 'app-lock-no-passcode-ok',
+  },
+
   appPassword: {
     set: 'set-password',
     change: 'change-password',

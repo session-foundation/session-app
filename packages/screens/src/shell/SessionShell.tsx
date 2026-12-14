@@ -8,6 +8,7 @@ import {
 } from '@session/state'
 import { useMemo, useState, type ReactNode } from 'react'
 
+import { AppLockGate } from '../appLock/AppLockGate'
 import { ConversationListScreen } from '../ConversationListScreen'
 import { OnboardingFlow } from '../onboarding/OnboardingFlow'
 import { UnlockScreen } from '../appPassword/UnlockScreen'
@@ -73,6 +74,9 @@ function ShellContent({ detail, hasDetail, openConversationId }: SessionShellPro
  * and never a screen's: the routed screen as `detail`, whether that is anything but the list, and
  * which conversation it is, if one. Which of one pane or two that becomes is `AdaptiveShell`'s
  * decision, so a phone, a tablet and the desktop window all go through here.
+ *
+ * App lock is drawn over all of it, where the platform has one, so what was open stays open
+ * behind the lock.
  */
 export function SessionShell(props: SessionShellProps) {
   const shortcuts = requirePorts().window.keyboardShortcuts
@@ -80,6 +84,7 @@ export function SessionShell(props: SessionShellProps) {
     <>
       {shortcuts === null ? null : <KeyboardShortcutsCommand shortcuts={shortcuts} />}
       <ShellContent {...props} />
+      <AppLockGate />
     </>
   )
 }

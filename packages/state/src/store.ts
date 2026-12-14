@@ -35,6 +35,7 @@ import {
   SECURE_ACCOUNT_PREFS,
   snoozedAppPassword,
 } from './secureAccount'
+import { APP_LOCK_PREFS, locksOnReturn, parseAppLock } from './appLock'
 import { classifyStartupFailure, type StartupFailureKind } from './startupFailure'
 import {
   emptyState,
@@ -162,6 +163,19 @@ export interface SessionActions {
   setAppearance: (appearance: StoredAppearance) => Promise<void>
   /** Stores how new messages reach this device. See `deliveryMode`. */
   setDeliveryMode: (mode: DeliveryMode) => Promise<void>
+  /** Turns app lock on or off on this device. On does not lock: the owner is already here. */
+  setAppLockEnabled: (enabled: boolean) => Promise<void>
+  /** How long the app may be away before the lock asks again; one of `APP_LOCK_TIMEOUTS_SEC`. */
+  setAppLockTimeout: (timeoutSec: number) => Promise<void>
+  /** The owner proved who they are: the screens show again. */
+  unlockApp: () => void
+  /**
+   * The app went to the background, or came back: what starts and stops the lock's clock. Leaving
+   * locks at once; coming back within the timeout unlocks again without asking. The caller leaves
+   * out the app's own trips out (`holdAppLock` in `@session/app`).
+   */
+  appLeftForeground: (nowMs: number) => void
+  appReturnedToForeground: (nowMs: number) => void
   /** Stores what notifications show, in libsession's local settings. */
   setNotificationContent: (content: NotificationContent) => Promise<void>
   /** Stores the sound iOS notifications play, in libsession's local settings. */
@@ -865,6 +879,11 @@ export function createSessionStore(
     }
   }
 
+  /** When the app last left the foreground with the lock on; null while it is in front. */
+  let appLeftAtMs: number | null = null
+  /** Unlocked once in this process: a hydrate run again later does not lock a second time. */
+  let appUnlockedOnce = false
+
   const actions: SessionActions = {
     async start(): Promise<void> {
       const run = startOnce()
@@ -1003,6 +1022,8 @@ export function createSessionStore(
         shown,
         audio,
         secureAccount,
+        appLockEnabled,
+        appLockTimeout,
       ] = await Promise.all([
         client.getPref(THEME_PREF),
         client.getPref(ACCENT_PREF),
@@ -1015,6 +1036,8 @@ export function createSessionStore(
         client.getPref(NOTIFICATION_SWITCH_PREFS.notificationsShown),
         client.getPref(NOTIFICATION_SWITCH_PREFS.audioNotifications),
         readSecureAccountProgress((key) => client.getPref(key)),
+        client.getPref(APP_LOCK_PREFS.enabled),
+        client.getPref(APP_LOCK_PREFS.timeoutSec),
         readList('conversations'),
         readList('requests'),
         askNetworkStatus(),
@@ -1024,6 +1047,7 @@ export function createSessionStore(
       // theme and with its switched flags. Both or neither: an accent without its theme is half a
       // choice.
       const appearance = theme === undefined || accent === undefined ? null : { theme, accent }
+      const appLock = parseAppLock(appLockEnabled, appLockTimeout)
       store.setState({
         appearance,
         recoveryPasswordHidden: hidden,
@@ -1035,6 +1059,9 @@ export function createSessionStore(
         notificationsShown: parseSwitch(shown),
         audioNotifications: parseSwitch(audio),
         secureAccount,
+        appLock,
+        // In the same update as `hydrated`, so a locked start never draws the list first.
+        appLocked: store.getState().appLocked || (appLock.enabled && !appUnlockedOnce),
         hydrated: true,
       })
       // After the lists, which the stored count reads. Not awaited: nothing on screen waits on it.
@@ -1076,6 +1103,45 @@ export function createSessionStore(
       if (store.getState().account?.haveAccount !== true) return
       await client.setPref(NOTIFICATION_SWITCH_PREFS[name], value ? 'on' : 'off')
       store.setState({ [name]: value })
+    },
+
+    async setAppLockEnabled(enabled): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setPref(APP_LOCK_PREFS.enabled, enabled ? 'on' : 'off')
+      appLeftAtMs = null
+      store.setState((state) => ({
+        appLock: { ...state.appLock, enabled },
+        ...(enabled ? {} : { appLocked: false }),
+      }))
+    },
+
+    async setAppLockTimeout(timeoutSec): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      await client.setPref(APP_LOCK_PREFS.timeoutSec, String(timeoutSec))
+      store.setState((state) => ({ appLock: { ...state.appLock, timeoutSec } }))
+    },
+
+    unlockApp(): void {
+      appUnlockedOnce = true
+      appLeftAtMs = null
+      store.setState({ appLocked: false })
+    },
+
+    appLeftForeground(nowMs): void {
+      const { appLock, appLocked } = store.getState()
+      // Already locked: it stays so whenever the app comes back.
+      if (!appLock.enabled || appLocked) return
+      appLeftAtMs = nowMs
+      // Locked as it leaves, whatever the timeout, so the lock is what is drawn when it comes
+      // back: deciding then would draw a frame of the app first. A short absence unlocks again.
+      store.setState({ appLocked: true })
+    },
+
+    appReturnedToForeground(nowMs): void {
+      if (appLeftAtMs === null) return
+      const stays = locksOnReturn(store.getState().appLock, appLeftAtMs, nowMs)
+      appLeftAtMs = null
+      if (!stays) store.setState({ appLocked: false })
     },
 
     async setDeliveryMode(mode): Promise<void> {

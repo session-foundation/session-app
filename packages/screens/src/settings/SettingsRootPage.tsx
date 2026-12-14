@@ -149,7 +149,7 @@ export function SettingsRootPage() {
   const sessionId = account.sessionId
   const name = account.displayName ?? ''
   const shareText = requirePorts().share.shareText
-  const hasAppPassword = requirePorts().appPassword !== null
+  const hasPrivacy = requirePorts().appPassword !== null || requirePorts().appLock !== null
   const debugMode = useDebugMode()
   const recoveryPasswordHidden = useRecoveryPasswordHidden()
 
@@ -215,7 +215,7 @@ export function SettingsRootPage() {
         icon: 'lockKeyhole',
         testID: row('privacy'),
         // Inert where there is no app password, which is all the page has so far.
-        ...(hasAppPassword
+        ...(hasPrivacy
           ? {
               onPress: () => {
                 modals.push({ title: tr('sessionPrivacy'), render: () => <PrivacyPage /> })

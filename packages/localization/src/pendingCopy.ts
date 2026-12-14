@@ -275,4 +275,24 @@ export const PENDING_COPY = {
     pulse: 'Pulse',
     synth: 'Synth',
   },
+  /** App lock's timeout row: how long the app may be away before the lock asks again. */
+  appLockTimeout: 'Lock After',
+  /**
+   * Each timeout's label, by its seconds. A function for the same reason as `attachmentCount`:
+   * the catalogue's `{count}` is what gets each locale its own plurals.
+   */
+  appLockTimeoutChoice: (timeoutSec: number): string => {
+    if (timeoutSec === 0) return 'Immediately'
+    if (timeoutSec % 3600 === 0) {
+      const hours = timeoutSec / 3600
+      return hours === 1 ? '1 hour' : `${String(hours)} hours`
+    }
+    const minutes = Math.round(timeoutSec / 60)
+    return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`
+  },
+  /**
+   * Android's counterpart of `lockAppEnablePasscode`, whose words name iOS Settings: the lock is on
+   * and the device has no screen lock left to open it with.
+   */
+  appLockSetScreenLock: "Set a screen lock in your device's settings to unlock Session.",
 } as const

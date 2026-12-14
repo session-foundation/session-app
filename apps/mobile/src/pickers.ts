@@ -1,4 +1,4 @@
-import type { FilesPort, PickedFile } from '@session/app'
+import { withAppLockHeld, type FilesPort, type PickedFile } from '@session/app'
 import { stagedThumbnailUrl } from '@session/app/mediaUrl'
 import { isDisplayableImage } from '@session/basic-types'
 import { getDocumentAsync } from 'expo-document-picker'
@@ -42,7 +42,10 @@ export const pickers: Pick<
 > = {
   picksAreCopies: true,
   pickFiles: async () => {
-    const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true })
+    // Held: the system's picker is the app's own errand, not somebody leaving it.
+    const result = await withAppLockHeld(() =>
+      getDocumentAsync({ multiple: true, copyToCacheDirectory: true }),
+    )
     if (result.canceled) return []
     return keepAll(
       result.assets,
@@ -51,17 +54,19 @@ export const pickers: Pick<
     )
   },
   pickImages: async (options) => {
-    const result = await launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true,
-      // Every one picked is copied and, on iOS, transcoded before any comes back, so the picker
-      // stops at what the message can take rather than copying the ones that would be refused.
-      ...(options?.limit === undefined ? {} : { selectionLimit: Math.max(1, options.limit) }),
-      // No recompression on top of the conversion below: a JPEG is passed through as it is.
-      quality: 1,
-      // A HEIC photo arrives as JPEG, which every client can draw.
-      preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
-    })
+    const result = await withAppLockHeld(() =>
+      launchImageLibraryAsync({
+        mediaTypes: ['images', 'videos'],
+        allowsMultipleSelection: true,
+        // Every one picked is copied and, on iOS, transcoded before any comes back, so the picker
+        // stops at what the message can take rather than copying the ones that would be refused.
+        ...(options?.limit === undefined ? {} : { selectionLimit: Math.max(1, options.limit) }),
+        // No recompression on top of the conversion below: a JPEG is passed through as it is.
+        quality: 1,
+        // A HEIC photo arrives as JPEG, which every client can draw.
+        preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      }),
+    )
     if (result.canceled) return []
     return keepAll(
       result.assets,

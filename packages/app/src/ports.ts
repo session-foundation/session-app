@@ -476,6 +476,43 @@ export interface LogsPort {
   deliversBy: 'saveDialog' | 'shareSheet'
 }
 
+/** Why an app lock prompt did not unlock: the platform's reasons, as the screen tells them. */
+export type AppLockFailure = 'lockout' | 'notAvailable' | 'failed'
+
+/** How an app lock prompt ended. A cancel is no failure: the lock stays, and says nothing. */
+export type AppLockOutcome =
+  | { outcome: 'unlocked' }
+  | { outcome: 'cancelled' }
+  | { outcome: 'failed'; failure: AppLockFailure }
+
+/**
+ * App lock: the device's own Face ID, Touch ID, fingerprint or passcode, asked for before the app
+ * shows anything. It gates the screens and nothing else: the database and its key are untouched,
+ * so a push extension still opens it.
+ */
+export interface AppLockPort {
+  /**
+   * Whose names for the ways to unlock the copy uses: Touch ID, Face ID and the passcode, or a
+   * fingerprint, PIN, pattern or password.
+   */
+  unlockNames: 'apple' | 'android'
+  /** Whether the device has a passcode or biometrics to unlock with: the lock needs one. */
+  available(): Promise<boolean>
+  /** The system prompt, biometrics falling back to the device passcode. */
+  authenticate(reason: string): Promise<AppLockOutcome>
+  /**
+   * The app going to the background and coming back, which is what starts and stops the lock's
+   * clock. Not the window's focus: Control Center, a notification pulled down and the lock's own
+   * prompt take that without anybody leaving the app.
+   */
+  onBackgroundChange(handler: (background: boolean) => void): () => void
+  /**
+   * Milliseconds on a clock that runs from boot, asleep included, which the lock times an absence
+   * by. The device's own clock can be set back, which would make any absence look short.
+   */
+  clockMs(): number
+}
+
 /**
  * The desktop app password: the database's key, typed at each start instead of kept on the disk.
  *
@@ -519,6 +556,8 @@ export interface Ports {
    * where the extension can reach it.
    */
   appPassword: AppPasswordPort | null
+  /** Null on desktop, which has the app password instead. */
+  appLock: AppLockPort | null
 }
 
 let current: Ports | null = null
