@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -121,12 +122,17 @@ const HostSecuredContext = createContext(false)
 /** Separate from `ModalsContext` so `useModals` callers do not re-render on every stack change. */
 const EntriesContext = createContext<readonly OpenModal[]>([])
 
+/** What `ModalCover` has drawn over everything, and how it sets it. */
+const CoverContext = createContext<ReactNode>(null)
+const SetCoverContext = createContext<((cover: ReactNode) => void) | null>(null)
+
 /**
  * Holds what is open over the page. Mount once at the app root, inside the store and the
  * navigator, since the screens it draws read both.
  */
 export function ModalStackProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<readonly OpenModal[]>([])
+  const [cover, setCover] = useState<ReactNode>(null)
   const [hostSecured, setHostSecured] = useState(false)
   // Back to an ordinary dialog once nothing is open, so the next one is made without the flag.
   if (hostSecured && entries.length === 0) setHostSecured(false)
@@ -241,10 +247,45 @@ export function ModalStackProvider({ children }: { children: ReactNode }) {
   return (
     <ModalsContext.Provider value={modals}>
       <HostSecuredContext.Provider value={hostSecured}>
-        <EntriesContext.Provider value={entries}>{children}</EntriesContext.Provider>
+        <EntriesContext.Provider value={entries}>
+          <SetCoverContext.Provider value={setCover}>
+            <CoverContext.Provider value={cover}>{children}</CoverContext.Provider>
+          </SetCoverContext.Provider>
+        </EntriesContext.Provider>
       </HostSecuredContext.Provider>
     </ModalsContext.Provider>
   )
+}
+
+/**
+ * Draws `children` over everything while `open`: the app and every modal open on it, which stay as
+ * they were behind it and cannot be reached. What a lock needs.
+ *
+ * Handed to the modal stack rather than drawn where it is written, because on a phone each panel
+ * is a native full-screen modal, and while one is up iOS takes the app's own view out of the
+ * window: nothing drawn in the app shows over it, a full-window overlay included. The stack
+ * presents the cover as its last screen instead. One cover at a time.
+ */
+export function ModalCover({ open, children }: { open: boolean; children: ReactNode }) {
+  const setCover = useContext(SetCoverContext)
+  if (setCover === null)
+    throw new Error('No ModalStackProvider. Wrap the app in <ModalStackProvider>.')
+  // Each render, so the stack draws the cover as it is now.
+  useLayoutEffect(() => {
+    setCover(open ? children : null)
+  })
+  useLayoutEffect(
+    () => () => {
+      setCover(null)
+    },
+    [setCover],
+  )
+  return null
+}
+
+/** What the modal stack draws over everything; null when nothing covers it. */
+export function useModalCover(): ReactNode {
+  return useContext(CoverContext)
 }
 
 /** Opening and closing modals. Throws outside a `ModalStackProvider`, which is a wiring fault. */

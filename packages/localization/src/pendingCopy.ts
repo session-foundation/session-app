@@ -275,4 +275,19 @@ export const PENDING_COPY = {
     pulse: 'Pulse',
     synth: 'Synth',
   },
+  /** App lock's timeout row: how long the app may be away before the lock asks again. */
+  appLockTimeout: 'Lock After',
+  /**
+   * Each timeout's label, by its seconds. A function for the same reason as `attachmentCount`:
+   * the catalogue's `{count}` is what gets each locale its own plurals.
+   */
+  appLockTimeoutChoice: (timeoutSec: number): string => {
+    if (timeoutSec === 0) return 'Immediately'
+    if (timeoutSec % 3600 === 0) {
+      const hours = timeoutSec / 3600
+      return hours === 1 ? '1 hour' : `${String(hours)} hours`
+    }
+    const minutes = Math.round(timeoutSec / 60)
+    return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`
+  },
 } as const

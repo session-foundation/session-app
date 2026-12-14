@@ -11,6 +11,7 @@ import type {
   TransferProgress,
 } from '@session/client'
 
+import { APP_LOCK_OFF, type AppLockSettings } from './appLock'
 import { NO_SECURE_ACCOUNT_PROGRESS, type SecureAccountProgress } from './secureAccount'
 import type { StartupFailureKind } from './startupFailure'
 
@@ -153,6 +154,13 @@ export interface SessionState {
    * yet. Not a failure, so `startupError` stays null; the unlock screen asks, and starts again.
    */
   databaseLocked: boolean
+  /** App lock as this device has it set: see `appLock.ts`. Off until hydrate reads it. */
+  appLock: AppLockSettings
+  /**
+   * The screens are behind app lock until the device's owner says who they are. Set on a cold
+   * start with the lock on, and on coming back after the lock's timeout.
+   */
+  appLocked: boolean
 
   /**
    * Complete lists, in libsession's order: read once, then kept by its placements. A placement
@@ -256,6 +264,8 @@ export const emptyState: SessionState = {
   startupError: null,
   startupFailureKind: null,
   databaseLocked: false,
+  appLock: APP_LOCK_OFF,
+  appLocked: false,
   conversations: [],
   requests: [],
   listsOutOfStep: { conversations: false, requests: false },

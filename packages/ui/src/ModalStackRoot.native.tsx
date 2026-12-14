@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
-import { BackHandler, Platform, StyleSheet } from 'react-native'
+import { AppState, BackHandler, Keyboard, Platform, StyleSheet } from 'react-native'
 import { ScreenStack, ScreenStackItem } from 'react-native-screens'
 import { useMedia } from 'tamagui'
 
 import { ModalStackHost } from './ModalStackHost'
 import type { ModalStackRootProps } from './ModalStackRoot.types'
-import { useModalEntries, useModals } from './ModalsProvider'
+import { useModalCover, useModalEntries, useModals } from './ModalsProvider'
 import { PhoneModalStack } from './PhoneModalStack'
 
 export type { ModalStackRootProps }
@@ -21,11 +21,16 @@ export type { ModalStackRootProps }
  * Alerts go through `ModalStackHost` inside the topmost native modal (iOS cannot present from a
  * screen that is already presenting), or over the app when none is open. On a tablet everything
  * goes through the host.
+ *
+ * A `ModalCover` is the stack's last screen, presented over the app and every panel without an
+ * animation, so it is up before anything behind it can be seen or reached.
  */
 export function ModalStackRoot({ children, ...host }: ModalStackRootProps) {
   const entries = useModalEntries()
   const modals = useModals()
   const phone = !useMedia().gtSm
+  const cover = useModalCover()
+  const covered = cover !== null
 
   const panels = phone ? entries.filter((entry) => entry.kind === 'panel') : []
   const lastPanel = panels.at(-1)
@@ -38,7 +43,7 @@ export function ModalStackRoot({ children, ...host }: ModalStackRootProps) {
 
   // A native stack presented this way does not answer Android's back button by itself.
   useEffect(() => {
-    if (panels.length === 0) return undefined
+    if (panels.length === 0 || covered) return undefined
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       modals.back()
       return true
@@ -46,7 +51,30 @@ export function ModalStackRoot({ children, ...host }: ModalStackRootProps) {
     return () => {
       subscription.remove()
     }
-  }, [panels.length, modals])
+  }, [panels.length, modals, covered])
+
+  // Back does nothing under the cover: it would go back behind it.
+  useEffect(() => {
+    if (!covered) return undefined
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true)
+    return () => {
+      subscription.remove()
+    }
+  }, [covered])
+
+  // The keyboard is drawn above every window the app makes, the cover's included, so it is put
+  // away under the cover, and again on each return to the app: the app-switcher cover gives the
+  // focus back to whatever had it.
+  useEffect(() => {
+    if (!covered) return undefined
+    Keyboard.dismiss()
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') Keyboard.dismiss()
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [covered])
 
   return (
     <ScreenStack style={styles.fill}>
@@ -87,6 +115,19 @@ export function ModalStackRoot({ children, ...host }: ModalStackRootProps) {
           {entry === lastPanel ? <ModalStackHost {...host} entries={drawnByHost} /> : null}
         </ScreenStackItem>
       ))}
+      {covered ? (
+        <ScreenStackItem
+          key="cover"
+          screenId="cover"
+          stackPresentation="fullScreenModal"
+          stackAnimation="none"
+          gestureEnabled={false}
+          headerConfig={{ hidden: true }}
+          contentStyle={styles.fill}
+        >
+          {cover}
+        </ScreenStackItem>
+      ) : null}
     </ScreenStack>
   )
 }

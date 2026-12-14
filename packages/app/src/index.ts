@@ -30,6 +30,9 @@ export { CLIENT_URLS } from './clientUrls'
 export type { FlagName, FlagSource } from './flags'
 export { followFlagToggles } from './flagToggles'
 export type {
+  AppLockFailure,
+  AppLockOutcome,
+  AppLockPort,
   AppPasswordPort,
   BuildPort,
   DiagnosticsPort,
@@ -56,3 +59,4 @@ export type {
   WindowPort,
 } from './ports'
 export { memoryPorts } from './testPorts'
+export { holdAppLock, isAppLockHeld, withAppLockHeld } from './appLockHold'

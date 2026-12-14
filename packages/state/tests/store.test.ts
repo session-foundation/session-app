@@ -395,6 +395,71 @@ describe('a start with no bridge behind it', () => {
   })
 })
 
+describe('app lock', () => {
+  async function aliceWithLock(timeoutSec: number) {
+    const { clients } = friends(['Alice', 'Bob'])
+    const alice = clients['Alice']
+    if (!alice) throw new Error('fixture did not produce a client')
+    const first = createSessionStore(alice)
+    await first.actions.hydrate()
+    await first.actions.setAppLockEnabled(true)
+    await first.actions.setAppLockTimeout(timeoutSec)
+    // A second start on the same database, as a cold start reads it.
+    const store = createSessionStore(alice)
+    await store.actions.hydrate()
+    return { first, store }
+  }
+
+  it('turning it on does not lock, and a cold start with it on does', async () => {
+    const { first, store } = await aliceWithLock(0)
+    expect(first.getState().appLocked).toBe(false)
+    expect(store.getState().appLock).toEqual({ enabled: true, timeoutSec: 0 })
+    expect(store.getState().appLocked).toBe(true)
+    expect(store.getState().hydrated).toBe(true)
+
+    store.actions.unlockApp()
+    // A hydrate run again in the same process does not ask a second time.
+    await store.actions.hydrate()
+    expect(store.getState().appLocked).toBe(false)
+  })
+
+  it('locks as the app leaves, and unlocks a return within the timeout', async () => {
+    const immediate = (await aliceWithLock(0)).store
+    immediate.actions.unlockApp()
+    immediate.actions.appLeftForeground(1_000)
+    expect(immediate.getState().appLocked).toBe(true)
+    immediate.actions.appReturnedToForeground(1_000)
+    expect(immediate.getState().appLocked).toBe(true)
+
+    const fiveMinutes = (await aliceWithLock(300)).store
+    fiveMinutes.actions.unlockApp()
+    fiveMinutes.actions.appLeftForeground(1_000)
+    expect(fiveMinutes.getState().appLocked).toBe(true)
+    fiveMinutes.actions.appReturnedToForeground(1_000 + 60_000)
+    expect(fiveMinutes.getState().appLocked).toBe(false)
+    fiveMinutes.actions.appLeftForeground(100_000)
+    fiveMinutes.actions.appReturnedToForeground(100_000 + 300_000)
+    expect(fiveMinutes.getState().appLocked).toBe(true)
+  })
+
+  it('a return within the timeout leaves a lock that was already shut', async () => {
+    const { store } = await aliceWithLock(300)
+    expect(store.getState().appLocked).toBe(true)
+    store.actions.appLeftForeground(1_000)
+    store.actions.appReturnedToForeground(2_000)
+    expect(store.getState().appLocked).toBe(true)
+  })
+
+  it('turning it off unlocks, and leaving then locks nothing', async () => {
+    const { store } = await aliceWithLock(0)
+    await store.actions.setAppLockEnabled(false)
+    expect(store.getState().appLocked).toBe(false)
+    store.actions.appLeftForeground(1_000)
+    store.actions.appReturnedToForeground(900_000)
+    expect(store.getState().appLocked).toBe(false)
+  })
+})
+
 describe('a start waiting for the app password', () => {
   it('is no failure, and starts once the password has opened the database', async () => {
     const { clients } = friends(['Alice', 'Bob'])

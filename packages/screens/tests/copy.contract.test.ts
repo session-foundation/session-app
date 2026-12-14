@@ -227,6 +227,8 @@ describe('screen copy', () => {
       'deviceSettingsMessageRequestNotifications',
       'previewNotificationBody',
       'notificationSoundNames',
+      'appLockTimeout',
+      'appLockTimeoutChoice',
     ])
   })
 })

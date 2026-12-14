@@ -119,6 +119,7 @@ export { ROW_TOUCH_TARGET } from './rowTouchTarget'
 export { Sheet, SheetSurface } from './Sheet'
 export type { SheetProps, SheetSurfaceProps } from './Sheet'
 export {
+  ModalCover,
   ModalStackProvider,
   useModalEntries,
   useModalNavigation,
