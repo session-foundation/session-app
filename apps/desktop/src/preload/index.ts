@@ -145,6 +145,8 @@ contextBridge.exposeInMainWorld('sessionDesktop', {
     ipcRenderer.invoke('app-password:change', current, next),
   removeAppPassword: (current: string): Promise<boolean> =>
     ipcRenderer.invoke('app-password:remove', current),
+  checkAppPassword: (password: string): Promise<boolean> =>
+    ipcRenderer.invoke('app-password:check', password),
   /** Which operating system, for naming the keys as its keyboards print them. */
   platform: process.platform,
   /** The Help menu's Keyboard Shortcuts, until the returned function is called. */

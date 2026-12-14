@@ -1,5 +1,5 @@
 import { tr } from '@session/localization'
-import { PasswordPage, UnlockView } from '@session/screens'
+import { OwnerPasswordBody, PasswordPage, UnlockView } from '@session/screens'
 import { YStack } from '@session/ui'
 import { defineStory, type AnyStory } from '@session/ui/catalog'
 
@@ -23,7 +23,8 @@ const ignore = () => undefined
 
 /**
  * The unlock screen in each state it reaches: asking, refused, offering Clear Device after the
- * third refusal, and opening the database.
+ * third refusal, and opening the database; the password pages; and the password asked for before
+ * the recovery password, asking, refused and checking.
  */
 export const APP_PASSWORD_SCENARIOS: readonly AnyStory[] = [
   defineStory<Unlock>({
@@ -61,5 +62,27 @@ export const APP_PASSWORD_SCENARIOS: readonly AnyStory[] = [
       remove: { action: 'remove' },
     },
     render: ({ action }) => <PasswordPage action={action} onDone={ignore} autoFocus={false} />,
+  }),
+  defineStory<{ password: string; error: boolean; checking: boolean }>({
+    component: 'ownerCheck',
+    story: 'states',
+    width: SCREEN_WIDTH,
+    sensitive: { rtl: true },
+    variants: {
+      asking: { password: '', error: false, checking: false },
+      refused: { password: 'hunter2', error: true, checking: false },
+      checking: { password: 'hunter22', error: false, checking: true },
+    },
+    render: ({ error, ...draft }) => (
+      <YStack padding="$md">
+        <OwnerPasswordBody
+          {...draft}
+          error={error ? tr('passwordIncorrect') : null}
+          onChangeText={ignore}
+          onSubmit={ignore}
+          autoFocus={false}
+        />
+      </YStack>
+    ),
   }),
 ]

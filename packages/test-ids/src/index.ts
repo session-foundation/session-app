@@ -308,6 +308,16 @@ export const ELEMENT = {
     noPasscodeOk: 'app-lock-no-passcode-ok',
   },
 
+  /** Asking for the app password before a secret is shown. */
+  ownerCheck: {
+    prompt: 'owner-check',
+    password: 'owner-check-password',
+    reveal: 'owner-check-reveal',
+    error: 'owner-check-error',
+    done: 'owner-check-done',
+    cancel: 'owner-check-cancel',
+  },
+
   appPassword: {
     set: 'set-password',
     change: 'change-password',

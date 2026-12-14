@@ -100,6 +100,17 @@ describe('the app password service', () => {
     expect(opened.at(-1)?.closed).toBe(false)
   })
 
+  it('checks a password without closing or rekeying anything', async () => {
+    const { service, opened, under } = setUp()
+    await service.set('hunter22')
+    const before = opened.length
+    expect(await service.check('hunter22')).toBe(true)
+    expect(await service.check('wrong')).toBe(false)
+    expect(opened).toHaveLength(before)
+    expect(opened.at(-1)?.closed).toBe(false)
+    expect(under()).toBe('password:hunter22')
+  })
+
   it('unlocks a locked database only with its password', async () => {
     const locked = setUp()
     await locked.service.set('hunter22')

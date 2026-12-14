@@ -22,6 +22,7 @@ import { useState } from 'react'
 
 import { useAppPasswordStatus } from './appPassword/appPasswordStatus'
 import { PasswordPage } from './appPassword/PasswordPage'
+import { useConfirmOwner } from './confirmOwner'
 import { openRecoveryPassword } from './settings/RecoveryPasswordPage'
 
 const ID = ELEMENT.secureAccount
@@ -88,6 +89,7 @@ export function SecureAccountPrompt() {
   const recoveryPasswordHidden = useRecoveryPasswordHidden()
   const actions = useSessionActions()
   const modals = useModals()
+  const confirmOwner = useConfirmOwner()
   const offer = useAppPasswordOffer(modals)
   const [chosenPage, setChosenPage] = useState<SecureAccountPage | null>(null)
   const [confirmingSkip, setConfirmingSkip] = useState(false)
@@ -178,7 +180,7 @@ export function SecureAccountPrompt() {
           ? {
               label: tr('recoveryPasswordView'),
               onPress: () => {
-                openRecoveryPassword(modals, actions, 'present')
+                openRecoveryPassword(modals, actions, confirmOwner, 'present')
               },
               testID: ID.viewRecoveryPassword,
             }

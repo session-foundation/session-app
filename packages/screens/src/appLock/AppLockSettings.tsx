@@ -21,6 +21,8 @@ import {
 } from '@session/ui'
 import { useEffect, useState } from 'react'
 
+import { useConfirmOwner } from '../confirmOwner'
+
 const ID = ELEMENT.appLock
 
 export interface AppLockSectionProps {
@@ -143,6 +145,7 @@ export function AppLockSettingsGroup({ port }: { port: AppLockPort }) {
   const modals = useModals()
   const actions = useSessionActions()
   const settings = useAppLock()
+  const confirmOwner = useConfirmOwner()
   const [available, setAvailable] = useState(true)
 
   useEffect(() => {
@@ -168,7 +171,11 @@ export function AppLockSettingsGroup({ port }: { port: AppLockPort }) {
 
   const toggle = (enabled: boolean) => {
     if (!enabled) {
-      void actions.setAppLockEnabled(false)
+      // Turning it off weakens it, as removing the desktop password does, which asks for the
+      // password: whoever has the unlocked app in hand must also be able to open the lock.
+      void confirmOwner('turnOffAppLock').then((confirmed) =>
+        confirmed ? actions.setAppLockEnabled(false) : undefined,
+      )
       return
     }
     void port.available().then(

@@ -295,4 +295,8 @@ export const PENDING_COPY = {
    * and the device has no screen lock left to open it with.
    */
   appLockSetScreenLock: "Set a screen lock in your device's settings to unlock Session.",
+  /** The system prompt's reason before the recovery password is shown, with app lock on. */
+  authenticateToViewRecoveryPassword: 'Authenticate to view your recovery password.',
+  /** The system prompt's reason before app lock is turned off. */
+  authenticateToTurnOffAppLock: 'Authenticate to turn off Lock App.',
 } as const

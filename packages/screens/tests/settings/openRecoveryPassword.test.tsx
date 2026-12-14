@@ -8,6 +8,9 @@ import { hideAndLeave, openRecoveryPassword } from '#src/settings/RecoveryPasswo
 
 const SECRET: RecoveryPassword = { words: ['one', 'two'], seedHex: '00'.repeat(16) }
 
+/** An owner check with nothing set up to ask with. */
+const goAhead = () => Promise.resolve(true)
+
 /** What happened, in order, across the ports and the modal stack. */
 function setUp() {
   const calls: string[] = []
@@ -29,18 +32,31 @@ function setUp() {
     dismiss: vi.fn(),
     secureHost: vi.fn(() => calls.push('secure host')),
   } as unknown as Modals
-  let resolve: (secret: RecoveryPassword) => void = () => undefined
+  // The load starts once the owner check has answered, which may be after `load` is called.
+  let loaded: RecoveryPassword | null = null
+  let resolve: ((secret: RecoveryPassword) => void) | null = null
   const actions = {
-    getRecoveryPassword: () =>
-      new Promise<RecoveryPassword>((settle) => {
-        resolve = settle
-      }),
+    getRecoveryPassword: vi.fn(() => {
+      calls.push('load')
+      return new Promise<RecoveryPassword>((settle) => {
+        if (loaded === null) resolve = settle
+        else settle(loaded)
+      })
+    }),
     markRecoveryPasswordViewed: vi.fn(() => {
       calls.push('viewed')
       return Promise.resolve()
     }),
   } as unknown as SessionActions
-  return { calls, modals, actions, load: (secret: RecoveryPassword) => resolve(secret) }
+  return {
+    calls,
+    modals,
+    actions,
+    load: (secret: RecoveryPassword) => {
+      loaded = secret
+      resolve?.(secret)
+    },
+  }
 }
 
 afterEach(() => {
@@ -50,15 +66,40 @@ afterEach(() => {
 describe('openRecoveryPassword', () => {
   it('blocks capture and redraws the host before the page is in it, and lets go after', async () => {
     const { calls, modals, actions, load } = setUp()
-    openRecoveryPassword(modals, actions)
+    openRecoveryPassword(modals, actions, goAhead)
     load(SECRET)
     await vi.waitFor(() => expect(calls).toContain('capture on'))
-    expect(calls).toEqual(['capture off', 'secure host', 'push', 'viewed', 'capture on'])
+    expect(calls).toEqual(['capture off', 'load', 'secure host', 'push', 'viewed', 'capture on'])
+  })
+
+  it('asks the owner first, and loads nothing when the answer is no', async () => {
+    const { calls, modals, actions, load } = setUp()
+    let answer: (confirmed: boolean) => void = () => undefined
+    const confirm = vi.fn(
+      () =>
+        new Promise<boolean>((settle) => {
+          answer = settle
+        }),
+    )
+    openRecoveryPassword(modals, actions, confirm)
+    expect(confirm).toHaveBeenCalledWith('recoveryPassword')
+    expect(calls).toEqual([])
+    answer(false)
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    expect(actions.getRecoveryPassword).not.toHaveBeenCalled()
+    expect(modals.push).not.toHaveBeenCalled()
+
+    // A refusal leaves the row free to be pressed again.
+    openRecoveryPassword(modals, actions, goAhead)
+    await vi.waitFor(() => expect(actions.getRecoveryPassword).toHaveBeenCalled())
+    load(SECRET)
+    await vi.waitFor(() => expect(calls).toContain('capture on'))
   })
 
   it('opens as a modal of its own from outside Settings, which saves the step all the same', async () => {
     const { calls, modals, actions, load } = setUp()
-    openRecoveryPassword(modals, actions, 'present')
+    openRecoveryPassword(modals, actions, goAhead, 'present')
     load(SECRET)
     await vi.waitFor(() => expect(calls).toContain('capture on'))
     expect(modals.push).not.toHaveBeenCalled()
@@ -72,15 +113,15 @@ describe('openRecoveryPassword', () => {
       getRecoveryPassword: () => Promise.reject(new Error('hidden')),
       markRecoveryPasswordViewed: vi.fn(() => Promise.resolve()),
     } as unknown as SessionActions
-    openRecoveryPassword(modals, failing)
+    openRecoveryPassword(modals, failing, goAhead)
     await vi.waitFor(() => expect(calls).toContain('capture on'))
     expect(failing.markRecoveryPasswordViewed).not.toHaveBeenCalled()
   })
 
   it('opens one page for two presses while the words load', async () => {
     const { modals, actions, load } = setUp()
-    openRecoveryPassword(modals, actions)
-    openRecoveryPassword(modals, actions)
+    openRecoveryPassword(modals, actions, goAhead)
+    openRecoveryPassword(modals, actions, goAhead)
     load(SECRET)
     await vi.waitFor(() => expect(modals.push).toHaveBeenCalled())
     expect(modals.push).toHaveBeenCalledTimes(1)

@@ -529,6 +529,8 @@ export interface AppPasswordPort {
   change(current: string, next: string): Promise<boolean>
   /** False when `current` is not the password. */
   remove(current: string): Promise<boolean>
+  /** Whether `password` is the app password, closing nothing: asked before a secret is shown. */
+  check(password: string): Promise<boolean>
 }
 
 export interface DiagnosticsPort {

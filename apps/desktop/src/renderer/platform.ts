@@ -130,6 +130,7 @@ setPorts(
       set: (password) => window.sessionDesktop.setAppPassword(password),
       change: (current, next) => window.sessionDesktop.changeAppPassword(current, next),
       remove: (current) => window.sessionDesktop.removeAppPassword(current),
+      check: (password) => window.sessionDesktop.checkAppPassword(password),
     },
     // The scheme the main process registered and serves from the addon - see main/media.ts.
     media: {

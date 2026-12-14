@@ -97,6 +97,20 @@ test('a password set in Settings locks the next launch, and three wrong tries of
     await expect(page.getByTestId(ELEMENT.conversationList.screen).first()).toBeVisible({
       timeout: 25_000,
     })
+
+    // The recovery password asks for the password first, as legacy desktop's does.
+    await page.getByTestId(ELEMENT.rail.settings).first().click()
+    await page.getByTestId(ELEMENT.settings.row('recovery-password')).first().click()
+    const asked = page.getByTestId(ELEMENT.ownerCheck.password).first()
+    await asked.fill('not it')
+    await asked.press('Enter')
+    await expect(page.getByTestId(ELEMENT.ownerCheck.error).first()).toHaveText(
+      tr('passwordIncorrect'),
+    )
+    await expect(page.getByTestId(ELEMENT.recoveryPassword.words)).toHaveCount(0)
+    await asked.fill(PASSWORD)
+    await page.getByTestId(ELEMENT.ownerCheck.done).first().click()
+    await expect(page.getByTestId(ELEMENT.recoveryPassword.words).first()).toBeVisible()
   } finally {
     await second.close()
   }
