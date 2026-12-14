@@ -5,6 +5,7 @@ import { HEADER_SCENARIOS } from './header'
 import { MESSAGE_SCENARIOS } from './messages'
 import { PAGE_STATUS_SCENARIOS } from './pageStatus'
 import { RAIL_SCENARIOS } from './rail'
+import { SECURE_ACCOUNT_SCENARIOS } from './secureAccount'
 import { SETTINGS_SCENARIOS } from './settings'
 import { SHEET_SCENARIOS } from './sheet'
 import { STARTUP_FAILED_SCENARIOS } from './startupFailed'
@@ -19,6 +20,7 @@ export const SCENARIOS: readonly AnyStory[] = [
   ...RAIL_SCENARIOS,
   ...SHEET_SCENARIOS,
   ...SETTINGS_SCENARIOS,
+  ...SECURE_ACCOUNT_SCENARIOS,
   ...STARTUP_FAILED_SCENARIOS,
   ...PAGE_STATUS_SCENARIOS,
 ]

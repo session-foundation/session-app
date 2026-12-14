@@ -11,6 +11,7 @@ import type {
   TransferProgress,
 } from '@session/client'
 
+import { NO_SECURE_ACCOUNT_PROGRESS, type SecureAccountProgress } from './secureAccount'
 import type { StartupFailureKind } from './startupFailure'
 
 /** One of the two lists a conversation can be in, named as the state field holding it. */
@@ -195,6 +196,13 @@ export interface SessionState {
   recoveryPasswordHidden: boolean
 
   /**
+   * What this device has stored towards the "Secure your account" prompt: whether the recovery
+   * password was viewed, whether 5 messages have been sent, and the app password snooze. See
+   * `secureAccount.ts`. Device-local for the same reason as `recoveryPasswordHidden`.
+   */
+  secureAccount: SecureAccountProgress
+
+  /**
    * How new messages reach this device while the app isn't on screen; see `DeliveryMode`.
    * Device-local, as each device has its own push token; null until onboarding has asked, and on a
    * device with no account.
@@ -249,6 +257,7 @@ export const emptyState: SessionState = {
   transfers: {},
   appearance: null,
   recoveryPasswordHidden: false,
+  secureAccount: NO_SECURE_ACCOUNT_PROGRESS,
   deliveryMode: null,
   notificationContent: null,
   notificationSound: null,

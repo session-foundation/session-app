@@ -177,12 +177,20 @@ let opening = false
 
 /**
  * Opens the recovery password once it has loaded, as legacy iOS does: the page arrives laid out
- * rather than growing when the words come, and a failure is said in place of it.
+ * rather than growing when the words come, and a failure is said in place of it. Pushed onto the
+ * open modal from Settings; presented as a modal of its own from anywhere else.
+ *
+ * Opening it is what saves the recovery password as far as the "Secure your account" prompt is
+ * concerned, wherever it is opened from.
  *
  * The words and the seed are held by the page alone, never in the store or a log: a string in
  * JavaScript cannot be wiped, so the fewer places hold one the better.
  */
-export function openRecoveryPassword(modals: Modals, actions: SessionActions): void {
+export function openRecoveryPassword(
+  modals: Modals,
+  actions: SessionActions,
+  how: 'push' | 'present' = 'push',
+): void {
   if (opening) return
   opening = true
   // Kept out of screenshots, and the modal host's dialog made afresh, before the page is in it: a
@@ -199,10 +207,14 @@ export function openRecoveryPassword(modals: Modals, actions: SessionActions): v
   Promise.all([actions.getRecoveryPassword(), secured])
     .then(
       ([secret]) => {
-        modals.push({
+        const page = {
           title: tr('sessionRecoveryPassword'),
           render: () => <RecoveryPasswordPage secret={secret} />,
-        })
+        }
+        if (how === 'push') modals.push(page)
+        else modals.present({ initial: page })
+        // Not awaited, and a failure costs only a banner that stays until the next time it opens.
+        actions.markRecoveryPasswordViewed().catch(() => undefined)
       },
       () => {
         const id = modals.present({

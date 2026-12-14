@@ -35,6 +35,10 @@ function setUp() {
       new Promise<RecoveryPassword>((settle) => {
         resolve = settle
       }),
+    markRecoveryPasswordViewed: vi.fn(() => {
+      calls.push('viewed')
+      return Promise.resolve()
+    }),
   } as unknown as SessionActions
   return { calls, modals, actions, load: (secret: RecoveryPassword) => resolve(secret) }
 }
@@ -49,7 +53,28 @@ describe('openRecoveryPassword', () => {
     openRecoveryPassword(modals, actions)
     load(SECRET)
     await vi.waitFor(() => expect(calls).toContain('capture on'))
-    expect(calls).toEqual(['capture off', 'secure host', 'push', 'capture on'])
+    expect(calls).toEqual(['capture off', 'secure host', 'push', 'viewed', 'capture on'])
+  })
+
+  it('opens as a modal of its own from outside Settings, which saves the step all the same', async () => {
+    const { calls, modals, actions, load } = setUp()
+    openRecoveryPassword(modals, actions, 'present')
+    load(SECRET)
+    await vi.waitFor(() => expect(calls).toContain('capture on'))
+    expect(modals.push).not.toHaveBeenCalled()
+    expect(modals.present).toHaveBeenCalledTimes(1)
+    expect(calls).toContain('viewed')
+  })
+
+  it('does not count a page that failed to load as viewed', async () => {
+    const { calls, modals } = setUp()
+    const failing = {
+      getRecoveryPassword: () => Promise.reject(new Error('hidden')),
+      markRecoveryPasswordViewed: vi.fn(() => Promise.resolve()),
+    } as unknown as SessionActions
+    openRecoveryPassword(modals, failing)
+    await vi.waitFor(() => expect(calls).toContain('capture on'))
+    expect(failing.markRecoveryPasswordViewed).not.toHaveBeenCalled()
   })
 
   it('opens one page for two presses while the words load', async () => {

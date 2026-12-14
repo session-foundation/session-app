@@ -33,6 +33,7 @@ import { conversationRowState, type UnreadBadge, type UnreadTone } from './conve
 import { conversationAvatarName, conversationTitle } from './conversationTitle'
 import { useOpenSettings } from './settings/SettingsRootPage'
 import { pathStatusTone } from './pathStatus'
+import { SecureAccountPrompt } from './SecureAccountPrompt'
 import { useBesideRail } from './shell/pane'
 import { BAR_CONTROL_SIZE_PX, PaneTitle, PaneTopBar } from './shell/PaneTopBar'
 import { useTimeFormats } from './timeFormats'
@@ -254,6 +255,8 @@ export function ConversationListScreen({
           </>
         }
       />
+
+      <SecureAccountPrompt />
 
       <List
         data={conversations}

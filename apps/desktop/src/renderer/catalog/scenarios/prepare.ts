@@ -127,6 +127,16 @@ export async function prepare(session: SessionStore): Promise<Scenario> {
     }))
   }
 
+  // An account past its 5 sent messages, with its recovery password still to save: what the
+  // "Secure your account" banner is drawn for.
+  session.setState((state) => ({
+    secureAccount: {
+      ...state.secureAccount,
+      sentFiveMessages: true,
+      recoveryPasswordViewed: false,
+    },
+  }))
+
   const { media } = requirePorts()
   const source = byBody(PICTURES_FROM)
   // In filename order rather than the message's: the fake names a picture for its photograph, and

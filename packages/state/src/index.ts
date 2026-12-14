@@ -26,6 +26,7 @@ export {
   useMessages,
   useNetworkStatus,
   useRecoveryPasswordHidden,
+  useSecureAccountProgress,
   useRequests,
   useSessionActions,
   useStartupFailureKind,
@@ -33,6 +34,16 @@ export {
   useUnreadRequestCount,
 } from './hooks'
 export type { Transcript } from './hooks'
+export {
+  APP_PASSWORD_SNOOZE_MS,
+  isAppPasswordPending,
+  isPromptUnlocked,
+  isRecoveryPasswordDone,
+  secureAccountPages,
+  secureAccountProgressShare,
+  SENT_MESSAGES_BEFORE_PROMPT,
+} from './secureAccount'
+export type { SecureAccountInputs, SecureAccountPage, SecureAccountProgress } from './secureAccount'
 export { classifyStartupFailure, isClearable } from './startupFailure'
 export type { StartupFailureKind } from './startupFailure'
 export { DELIVERY_MODES, emptyState, emptyWindow, MAX_JUMPS, transferKey } from './types'
