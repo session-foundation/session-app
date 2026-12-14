@@ -286,6 +286,8 @@ const ports = memoryPorts({
     deliversBy: 'shareSheet',
   },
   diagnostics: { snapshot: diagnosticsSnapshot },
+  // The push extension opens the database with nobody there to type a password.
+  appPassword: null,
   // The same keychain item store.ts opens the database with, so there is one key.
   secureStore: {
     async getDatabaseKey() {

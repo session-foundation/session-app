@@ -13,7 +13,12 @@ import type {
   SendPlan,
   SessionClient,
 } from '@session/client'
-import { CLIENT_CLOSED, MESSAGE_NOT_FOUND, SessionClientError } from '@session/client'
+import {
+  CLIENT_CLOSED,
+  DATABASE_LOCKED,
+  MESSAGE_NOT_FOUND,
+  SessionClientError,
+} from '@session/client'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 
 import {
@@ -834,10 +839,15 @@ export function createSessionStore(
   let starting: Promise<void> | null = null
 
   async function startOnce(): Promise<void> {
-    store.setState({ startupError: null, startupFailureKind: null })
+    store.setState({ startupError: null, startupFailureKind: null, databaseLocked: false })
     try {
       await actions.hydrate()
     } catch (error) {
+      if (error instanceof SessionClientError && error.code === DATABASE_LOCKED) {
+        log('info', 'session', 'start waits for the app password')
+        store.setState({ databaseLocked: true })
+        return
+      }
       // Left for the background before the start finished (iOS): not a failure, and `reread`
       // starts again once the Client is back.
       if (error instanceof SessionClientError && error.code === CLIENT_CLOSED) {

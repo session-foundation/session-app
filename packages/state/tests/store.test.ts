@@ -8,6 +8,7 @@ import {
   createKeylessTransport,
   createRefusingTransport,
   createSessionClient,
+  DATABASE_LOCKED,
   keyMissing,
   keyUnavailable,
   SessionClientError,
@@ -391,6 +392,28 @@ describe('a start with no bridge behind it', () => {
     alice.getAccountInfo = () => Promise.reject(new SessionClientError('file is not a database'))
     await store.actions.start()
     expect(store.getState().startupFailureKind).toBe('unreadable')
+  })
+})
+
+describe('a start waiting for the app password', () => {
+  it('is no failure, and starts once the password has opened the database', async () => {
+    const { clients } = friends(['Alice', 'Bob'])
+    const alice = clients['Alice']
+    if (!alice) throw new Error('fixture did not produce a client')
+    const store = createSessionStore(alice)
+    const real = alice.getAccountInfo.bind(alice)
+
+    alice.getAccountInfo = () =>
+      Promise.reject(new SessionClientError('the database is locked', DATABASE_LOCKED))
+    await store.actions.start()
+    expect(store.getState().databaseLocked).toBe(true)
+    expect(store.getState().startupError).toBeNull()
+    expect(store.getState().hydrated).toBe(false)
+
+    alice.getAccountInfo = real
+    await store.actions.start()
+    expect(store.getState().databaseLocked).toBe(false)
+    expect(store.getState().hydrated).toBe(true)
   })
 })
 

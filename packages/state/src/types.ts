@@ -148,6 +148,11 @@ export interface SessionState {
    * offers a clear; null exactly when `startupError` is. See `classifyStartupFailure`.
    */
   startupFailureKind: StartupFailureKind | null
+  /**
+   * The start is waiting for the desktop app password: the database's key, which nobody has typed
+   * yet. Not a failure, so `startupError` stays null; the unlock screen asks, and starts again.
+   */
+  databaseLocked: boolean
 
   /**
    * Complete lists, in libsession's order: read once, then kept by its placements. A placement
@@ -250,6 +255,7 @@ export const emptyState: SessionState = {
   attachmentUploadLimitBytes: null,
   startupError: null,
   startupFailureKind: null,
+  databaseLocked: false,
   conversations: [],
   requests: [],
   listsOutOfStep: { conversations: false, requests: false },

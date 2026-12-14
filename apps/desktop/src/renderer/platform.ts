@@ -117,6 +117,18 @@ setPorts(
     },
     // Built by main from what only it can read.
     diagnostics: { snapshot: () => window.sessionDesktop.diagnostics() },
+    // Main keeps the key and closes, rekeys and reopens the database: see appPasswordService.ts.
+    appPassword: {
+      status: async () => {
+        const status = await window.sessionDesktop.appPasswordStatus()
+        if (status === null) throw new Error('the app password is not answered here')
+        return status
+      },
+      unlock: (password) => window.sessionDesktop.unlockDatabase(password),
+      set: (password) => window.sessionDesktop.setAppPassword(password),
+      change: (current, next) => window.sessionDesktop.changeAppPassword(current, next),
+      remove: (current) => window.sessionDesktop.removeAppPassword(current),
+    },
     // The scheme the main process registered and serves from the addon - see main/media.ts.
     media: {
       urlFor: (ref) => mediaUrl('attachment', ref),

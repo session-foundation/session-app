@@ -30,6 +30,7 @@ export { CLIENT_URLS } from './clientUrls'
 export type { FlagName, FlagSource } from './flags'
 export { followFlagToggles } from './flagToggles'
 export type {
+  AppPasswordPort,
   BuildPort,
   DiagnosticsPort,
   LogsPort,

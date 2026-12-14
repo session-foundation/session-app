@@ -16,7 +16,9 @@ import type { BridgeTransport, DecodePlanner, MediaSource } from '@session/clien
 import { tr } from '@session/localization'
 import type { NetworkSettings } from '@session/logging'
 
+import { resolveDatabaseOpening, type DatabaseKey, type DatabaseRekeyer } from './appPassword'
 import { databasePaths, replaceDatabase, resolveDatabaseKey } from './databaseKey'
+import { lockableBridge, type LockableBridge } from './lockableBridge'
 
 const { app, safeStorage, screen } = electron
 
@@ -83,13 +85,31 @@ export async function replaceDatabaseAndCreateBridge(): Promise<Bridge> {
   return createBridge()
 }
 
+/** The bridge every window holds, and how to open another on the same database. */
+export interface OpenedBridge {
+  bridge: LockableBridge
+  /** A bridge on `key`, for the lockable bridge to put in place after an unlock or a rekey. */
+  open: (key: DatabaseKey) => Promise<Bridge>
+  /** The addon's calls on the closed database, standing in on the fake. */
+  rekeyer: DatabaseRekeyer
+  dir: string
+}
+
 /**
  * Opens the bridge the renderer talks to.
  *
  * Everything above this file sees frames either way. Rejects with a `DatabaseKeyError` when the
  * key cannot be had, which `replaceDatabaseAndCreateBridge` is the way past.
  */
-export async function createBridge(): Promise<Bridge> {
+export async function createBridge(): Promise<LockableBridge> {
+  return (await openBridge()).bridge
+}
+
+/**
+ * The bridge, around none at all where the database waits for its app password: see
+ * `lockableBridge` and `appPassword.ts`.
+ */
+export async function openBridge(): Promise<OpenedBridge> {
   loadDotEnv()
 
   // Per network, so a devnet identity and a mainnet one can both exist and switching back loses
@@ -97,18 +117,10 @@ export async function createBridge(): Promise<Bridge> {
   // that on the right side of the split too.
   const dir = sessionDataDir()
 
-  if (developerSetting('EXPO_PUBLIC_SESSION_FAKE') === '1') {
-    // The fake opens no database and needs no key. Asked to, it keeps one anyway, so key custody
-    // and the clear past its failures can be driven end to end without the addon.
-    if (developerSetting('EXPO_PUBLIC_SESSION_FAKE_KEY_CUSTODY') === '1') {
-      mkdirSync(dir, { recursive: true })
-      resolveDatabaseKey(dir, safeStorage)
-    }
-    const { createFakeBridge } = await import('./dev/fakeBridge')
-    return createFakeBridge()
-  }
+  if (developerSetting('EXPO_PUBLIC_SESSION_FAKE') === '1') return openFakeBridge(dir)
 
-  const { createNodeBridgeTransport } = await import('@session/bridge-node')
+  const { createNodeBridgeTransport, databaseOpensWith, rekeyDatabase } =
+    await import('@session/bridge-node')
   const { discoverSeedNodes } = await import('@session/client')
 
   const name = parseNetworkName(developerSetting('EXPO_PUBLIC_SESSION_NETID'))
@@ -131,8 +143,13 @@ export async function createBridge(): Promise<Bridge> {
   const logs = parseLogSpec(developerSetting('EXPO_PUBLIC_SESSION_LOG'))
 
   mkdirSync(dir, { recursive: true })
+  const paths = databasePaths(dir)
+  const rekeyer: DatabaseRekeyer = {
+    rekey: (dbPath, from, to) => rekeyDatabase(dbPath, from, to),
+    opensWith: (dbPath, key) => databaseOpensWith(dbPath, key),
+  }
   // Before the seed nodes are asked for: a key that cannot be had fails the start at once.
-  const rawKey = resolveDatabaseKey(dir, safeStorage)
+  const opening = await resolveDatabaseOpening(dir, safeStorage, rekeyer)
 
   const seedNodes =
     devnet === undefined
@@ -147,37 +164,77 @@ export async function createBridge(): Promise<Bridge> {
       'EXPO_PUBLIC_SESSION_FILE_SERVER_URL is unset on a devnet build: attachments would upload to the mainnet file server.',
     )
 
-  return createNodeBridgeTransport({
-    ...databasePaths(dir),
-    rawKey,
-    // Onboarding has to be asked. Without this libsession creates an account as the database
-    // opens, and the first screen the user sees is a conversation list for an identity nobody
-    // chose.
-    deferAccount: true,
-    // The bridge attaches this once an account exists - on open if there already is one, and after
-    // onboarding otherwise. EXPO_PUBLIC_SESSION_NETID picks it; unset means mainnet, and there is
-    // deliberately no way to spell "offline" here: that is what EXPO_PUBLIC_SESSION_FAKE is for.
-    ...(netid === undefined ? {} : { netid }),
-    ...(seedNodes === undefined ? {} : { seedNodes }),
-    ...(devnet?.fileServer === undefined ? {} : { fileServer: devnet.fileServer }),
-    // Unset takes the netid's default: Session Router on the public networks, onion requests on a
-    // devnet. EXPO_PUBLIC_SESSION_ROUTER moves a public network onto the other one, which is the
-    // only way to exercise a transport we ship on a network that has it.
-    ...(router === undefined ? {} : { router }),
-    deviceType: 'desktop',
-    notificationYou: tr('you'),
-    // The densest connected display's, since thumbnails are never remade: one made too small stays
-    // soft, one made too large only costs memory. A stored edge (setThumbnailEdge) wins over this.
-    thumbnailEdgePx: thumbnailEdgePxFor(
-      screen.getAllDisplays().map((display) => display.scaleFactor),
-      'wide',
-    ),
-    // Off unless asked for: it is chatty at anything below warn, and the reason to turn it up is
-    // always a specific failure. `warn,network=debug` is what a diagnosis looks like - a flat
-    // `debug` buries it under quic and the router.
-    ...(logs?.level === undefined ? {} : { logLevel: logs.level }),
-    ...(logs === undefined || logs.categories.length === 0
-      ? {}
-      : { logCategories: logs.categories }),
-  })
+  const open = (key: DatabaseKey): Promise<Bridge> =>
+    Promise.resolve(
+      createNodeBridgeTransport({
+        ...paths,
+        ...('rawKey' in key ? { rawKey: key.rawKey } : { password: key.password }),
+        // Onboarding has to be asked. Without this libsession creates an account as the database
+        // opens, and the first screen the user sees is a conversation list for an identity nobody
+        // chose.
+        deferAccount: true,
+        // The bridge attaches this once an account exists - on open if there already is one, and
+        // after onboarding otherwise. EXPO_PUBLIC_SESSION_NETID picks it; unset means mainnet, and
+        // there is deliberately no way to spell "offline" here: that is what
+        // EXPO_PUBLIC_SESSION_FAKE is for.
+        ...(netid === undefined ? {} : { netid }),
+        ...(seedNodes === undefined ? {} : { seedNodes }),
+        ...(devnet?.fileServer === undefined ? {} : { fileServer: devnet.fileServer }),
+        // Unset takes the netid's default: Session Router on the public networks, onion requests
+        // on a devnet. EXPO_PUBLIC_SESSION_ROUTER moves a public network onto the other one, which
+        // is the only way to exercise a transport we ship on a network that has it.
+        ...(router === undefined ? {} : { router }),
+        deviceType: 'desktop',
+        notificationYou: tr('you'),
+        // The densest connected display's, since thumbnails are never remade: one made too small
+        // stays soft, one made too large only costs memory. A stored edge (setThumbnailEdge) wins
+        // over this.
+        thumbnailEdgePx: thumbnailEdgePxFor(
+          screen.getAllDisplays().map((display) => display.scaleFactor),
+          'wide',
+        ),
+        // Off unless asked for: it is chatty at anything below warn, and the reason to turn it up
+        // is always a specific failure. `warn,network=debug` is what a diagnosis looks like - a
+        // flat `debug` buries it under quic and the router.
+        ...(logs?.level === undefined ? {} : { logLevel: logs.level }),
+        ...(logs === undefined || logs.categories.length === 0
+          ? {}
+          : { logCategories: logs.categories }),
+      }),
+    )
+
+  // The locked database's Clear Device: the database goes with its password.
+  const clear = (): Promise<Bridge> => {
+    replaceDatabase(dir, safeStorage)
+    return open({ rawKey: resolveDatabaseKey(dir, safeStorage) })
+  }
+
+  const initial = opening.kind === 'key' ? await open({ rawKey: opening.rawKey }) : null
+  return { bridge: lockableBridge(initial, clear), open, rekeyer, dir }
+}
+
+/**
+ * The fake opens no database and needs no key. Asked to, it keeps one anyway, so key custody, the
+ * app password and the clear past a key's failures can be driven end to end without the addon:
+ * see `fakeRekeyer`. Its world lives in this process, so one fake stands in for every reopen.
+ */
+async function openFakeBridge(dir: string): Promise<OpenedBridge> {
+  const { createFakeBridge } = await import('./dev/fakeBridge')
+  const { fakeRekeyer } = await import('./dev/fakeRekeyer')
+  // Never closed by a rekey: every reopen hands back this same world, which a close would end.
+  const fake: Bridge = { ...createFakeBridge(), close: () => undefined }
+  const rekeyer = fakeRekeyer(dir)
+  const open = () => Promise.resolve(fake)
+  if (developerSetting('EXPO_PUBLIC_SESSION_FAKE_KEY_CUSTODY') !== '1')
+    return { bridge: lockableBridge(fake, open), open, rekeyer, dir }
+
+  mkdirSync(dir, { recursive: true })
+  const opening = await resolveDatabaseOpening(dir, safeStorage, rekeyer)
+  if (opening.kind === 'key') rekeyer.adopt({ rawKey: opening.rawKey })
+  const clear = (): Promise<Bridge> => {
+    replaceDatabase(dir, safeStorage)
+    rekeyer.adopt({ rawKey: resolveDatabaseKey(dir, safeStorage) })
+    return open()
+  }
+  return { bridge: lockableBridge(opening.kind === 'key' ? fake : null, clear), open, rekeyer, dir }
 }

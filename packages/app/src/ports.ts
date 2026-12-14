@@ -1,4 +1,4 @@
-import type { NetworkName, QrMark, WithSpan } from '@session/basic-types'
+import type { AppPasswordStatus, NetworkName, QrMark, WithSpan } from '@session/basic-types'
 import type {
   AttachmentRef,
   IncomingNotification,
@@ -476,6 +476,24 @@ export interface LogsPort {
   deliversBy: 'saveDialog' | 'shareSheet'
 }
 
+/**
+ * The desktop app password: the database's key, typed at each start instead of kept on the disk.
+ *
+ * Setting, changing and removing it closes the database, rekeys it and opens it again while the
+ * app carries on: the store reads its state again after (`reread`). Each resolves once the
+ * database is open again, on the new key or, where it failed, the old one.
+ */
+export interface AppPasswordPort {
+  status(): Promise<AppPasswordStatus>
+  /** Opens a locked database. False for a password that does not open it. */
+  unlock(password: string): Promise<boolean>
+  set(password: string): Promise<void>
+  /** False when `current` is not the password. */
+  change(current: string, next: string): Promise<boolean>
+  /** False when `current` is not the password. */
+  remove(current: string): Promise<boolean>
+}
+
 export interface DiagnosticsPort {
   snapshot(): Promise<DiagnosticsSnapshot>
 }
@@ -495,6 +513,12 @@ export interface Ports {
   window: WindowPort
   logs: LogsPort
   diagnostics: DiagnosticsPort
+  /**
+   * Null on the phones and tablets: a push extension opens the database with nobody there to type
+   * a password. Apple platforms get app lock instead, which gates the screens and leaves the key
+   * where the extension can reach it.
+   */
+  appPassword: AppPasswordPort | null
 }
 
 let current: Ports | null = null
