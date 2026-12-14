@@ -229,6 +229,7 @@ describe('screen copy', () => {
       'notificationSoundNames',
       'appLockTimeout',
       'appLockTimeoutChoice',
+      'appLockSetScreenLock',
     ])
   })
 })

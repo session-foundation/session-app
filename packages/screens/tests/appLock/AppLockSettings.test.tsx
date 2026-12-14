@@ -15,8 +15,8 @@ import { fakeAppLock } from './fakeAppLock'
 
 const ID = ELEMENT.appLock
 
-async function draw(available: boolean) {
-  const lock = fakeAppLock({ available })
+async function draw(available: boolean, unlockNames: 'apple' | 'android' = 'apple') {
+  const lock = fakeAppLock({ available, unlockNames })
   setPorts(memoryPorts({ appLock: lock.port }))
   const { clients } = friends(['Alice', 'Bob'])
   const client = clients['Alice']
@@ -54,6 +54,15 @@ describe('Screen Security', () => {
     expect((await screen.findByTestId(ID.noPasscode)).textContent).toContain(
       tr('lockAppEnablePasscode'),
     )
+    expect(store.getState().appLock.enabled).toBe(false)
+  })
+
+  it('greys the toggle on an Android device with no screen lock', async () => {
+    const store = await draw(false, 'android')
+    const toggle = screen.getByRole('switch', { name: tr('lockApp') })
+    await expect.poll(() => (toggle as HTMLInputElement).disabled).toBe(true)
+    await userEvent.click(toggle)
+    expect(screen.queryByTestId(ID.noPasscode)).toBeNull()
     expect(store.getState().appLock.enabled).toBe(false)
   })
 })

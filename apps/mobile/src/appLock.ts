@@ -5,7 +5,14 @@ import {
   SecurityLevel,
   type LocalAuthenticationError,
 } from 'expo-local-authentication'
+import { requireNativeModule } from 'expo'
 import { AppState, Platform } from 'react-native'
+
+interface BootClockModule {
+  elapsedMs(): number
+}
+
+const BootClock = requireNativeModule<BootClockModule>('BootClock')
 
 /** The platform's errors as the lock screen tells them apart; null for a cancel. */
 function failureOf(error: LocalAuthenticationError): AppLockFailure | null {
@@ -57,4 +64,5 @@ export const mobileAppLock: AppLockPort = {
       subscription.remove()
     }
   },
+  clockMs: () => BootClock.elapsedMs(),
 }

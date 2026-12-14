@@ -1,4 +1,4 @@
-import { appLog, type AppLockPort } from '@session/app'
+import { appLog, requirePorts, type AppLockPort } from '@session/app'
 import { PENDING_COPY, tr } from '@session/localization'
 import {
   APP_LOCK_TIMEOUTS_SEC,
@@ -19,12 +19,15 @@ import {
   YStack,
   type Modals,
 } from '@session/ui'
+import { useEffect, useState } from 'react'
 
 const ID = ELEMENT.appLock
 
 export interface AppLockSectionProps {
   settings: AppLockSettings
   unlockNames: 'apple' | 'android'
+  /** Off and nothing to turn on: Android greys the toggle while the device has no screen lock. */
+  unavailable?: boolean | undefined
   onToggle: (enabled: boolean) => void
   onTimeout: () => void
 }
@@ -33,6 +36,7 @@ export interface AppLockSectionProps {
 export function AppLockSection({
   settings,
   unlockNames,
+  unavailable = false,
   onToggle,
   onTimeout,
 }: AppLockSectionProps) {
@@ -46,6 +50,7 @@ export function AppLockSection({
           trailing={
             <Switch
               value={settings.enabled}
+              disabled={unavailable && !settings.enabled}
               onValueChange={onToggle}
               accessibilityLabel={tr('lockApp')}
               testID={ID.toggleSwitch}
@@ -95,7 +100,7 @@ export function AppLockTimeoutChoice({
 
 /**
  * Nothing to unlock with: the device has no passcode. The toggle stays off. Legacy iOS's alert;
- * its words name iOS Settings, so Android says the authentication could not be reached instead.
+ * its words name iOS Settings, so Android has its own.
  */
 function sayNoPasscode(modals: Modals, unlockNames: AppLockPort['unlockNames']): void {
   const id = modals.present({
@@ -105,7 +110,9 @@ function sayNoPasscode(modals: Modals, unlockNames: AppLockPort['unlockNames']):
       title: tr('lockApp'),
       render: () => (
         <Text size="$body" textAlign="center">
-          {tr(unlockNames === 'apple' ? 'lockAppEnablePasscode' : 'authenticateNotAccessed')}
+          {unlockNames === 'apple'
+            ? tr('lockAppEnablePasscode')
+            : PENDING_COPY.appLockSetScreenLock}
         </Text>
       ),
       footer: () => (
@@ -125,11 +132,39 @@ function sayNoPasscode(modals: Modals, unlockNames: AppLockPort['unlockNames']):
   })
 }
 
-/** Screen Security, wired: the stored settings, the device's passcode check and Lock After. */
+/**
+ * Screen Security, wired: the stored settings, the device's passcode check and Lock After.
+ *
+ * Turning the lock on with no passcode to unlock with: iOS says so in an alert, as legacy iOS does,
+ * and Android greys the toggle, as legacy Android does. The check runs again whenever the window
+ * comes back to the front, since a passcode is set in the device's settings.
+ */
 export function AppLockSettingsGroup({ port }: { port: AppLockPort }) {
   const modals = useModals()
   const actions = useSessionActions()
   const settings = useAppLock()
+  const [available, setAvailable] = useState(true)
+
+  useEffect(() => {
+    if (port.unlockNames !== 'android') return
+    let live = true
+    const check = () => {
+      void port.available().then(
+        (answer) => {
+          if (live) setAvailable(answer)
+        },
+        () => undefined,
+      )
+    }
+    check()
+    const stop = requirePorts().window.onFocusChange((focused) => {
+      if (focused) check()
+    })
+    return () => {
+      live = false
+      stop()
+    }
+  }, [port])
 
   const toggle = (enabled: boolean) => {
     if (!enabled) {
@@ -155,6 +190,7 @@ export function AppLockSettingsGroup({ port }: { port: AppLockPort }) {
     <AppLockSection
       settings={settings}
       unlockNames={port.unlockNames}
+      unavailable={!available}
       onToggle={toggle}
       onTimeout={() => {
         modals.push({

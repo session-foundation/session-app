@@ -12,20 +12,22 @@ const SCREEN_HEIGHT = 560
 const ignore = () => undefined
 
 interface Lock {
-  prompting: boolean
+  offered: boolean
   failure: AppLockFailure | null
   unlockNames: 'apple' | 'android'
 }
 
 interface Section {
+  unavailable: boolean
   enabled: boolean
   timeoutSec: number
   unlockNames: 'apple' | 'android'
 }
 
 /**
- * The lock screen while the system prompt is up and after each way it can fail, and Screen
- * Security off, on, and in each platform's words.
+ * The lock screen before it offers the button, which is the launch screen whatever the theme,
+ * after a cancel and after each way it can fail; and Screen Security off, on, and in each
+ * platform's words.
  */
 export const APP_LOCK_SCENARIOS: readonly AnyStory[] = [
   defineStory<Lock>({
@@ -34,12 +36,12 @@ export const APP_LOCK_SCENARIOS: readonly AnyStory[] = [
     width: SCREEN_WIDTH,
     sensitive: { rtl: true },
     variants: {
-      locked: { prompting: false, failure: null, unlockNames: 'apple' },
-      prompting: { prompting: true, failure: null, unlockNames: 'apple' },
-      failed: { prompting: false, failure: 'failed', unlockNames: 'apple' },
-      lockout: { prompting: false, failure: 'lockout', unlockNames: 'apple' },
-      notAvailableIos: { prompting: false, failure: 'notAvailable', unlockNames: 'apple' },
-      notAvailableAndroid: { prompting: false, failure: 'notAvailable', unlockNames: 'android' },
+      waiting: { offered: false, failure: null, unlockNames: 'apple' },
+      cancelled: { offered: true, failure: null, unlockNames: 'apple' },
+      failed: { offered: true, failure: 'failed', unlockNames: 'apple' },
+      lockout: { offered: true, failure: 'lockout', unlockNames: 'apple' },
+      notAvailableIos: { offered: true, failure: 'notAvailable', unlockNames: 'apple' },
+      notAvailableAndroid: { offered: true, failure: 'notAvailable', unlockNames: 'android' },
     },
     render: (lock) => (
       <YStack height={SCREEN_HEIGHT}>
@@ -53,15 +55,22 @@ export const APP_LOCK_SCENARIOS: readonly AnyStory[] = [
     width: SCREEN_WIDTH,
     sensitive: { rtl: true },
     variants: {
-      off: { enabled: false, timeoutSec: 0, unlockNames: 'apple' },
-      onImmediately: { enabled: true, timeoutSec: 0, unlockNames: 'apple' },
-      onFiveMinutes: { enabled: true, timeoutSec: 300, unlockNames: 'android' },
+      off: { unavailable: false, enabled: false, timeoutSec: 0, unlockNames: 'apple' },
+      onImmediately: { unavailable: false, enabled: true, timeoutSec: 0, unlockNames: 'apple' },
+      onFiveMinutes: { unavailable: false, enabled: true, timeoutSec: 300, unlockNames: 'android' },
+      noScreenLockAndroid: {
+        unavailable: true,
+        enabled: false,
+        timeoutSec: 0,
+        unlockNames: 'android',
+      },
     },
-    render: ({ unlockNames, ...settings }) => (
+    render: ({ unlockNames, unavailable, ...settings }) => (
       <YStack padding="$md">
         <AppLockSection
           settings={settings}
           unlockNames={unlockNames}
+          unavailable={unavailable}
           onToggle={ignore}
           onTimeout={ignore}
         />

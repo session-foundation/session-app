@@ -506,6 +506,11 @@ export interface AppLockPort {
    * prompt take that without anybody leaving the app.
    */
   onBackgroundChange(handler: (background: boolean) => void): () => void
+  /**
+   * Milliseconds on a clock that runs from boot, asleep included, which the lock times an absence
+   * by. The device's own clock can be set back, which would make any absence look short.
+   */
+  clockMs(): number
 }
 
 /**

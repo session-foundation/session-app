@@ -290,4 +290,9 @@ export const PENDING_COPY = {
     const minutes = Math.round(timeoutSec / 60)
     return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`
   },
+  /**
+   * Android's counterpart of `lockAppEnablePasscode`, whose words name iOS Settings: the lock is on
+   * and the device has no screen lock left to open it with.
+   */
+  appLockSetScreenLock: "Set a screen lock in your device's settings to unlock Session.",
 } as const

@@ -5,12 +5,13 @@ import {
   type AppLockFailure,
   type AppLockPort,
 } from '@session/app'
-import { tr } from '@session/localization'
+import { PENDING_COPY, tr } from '@session/localization'
 import { useAppLocked, useSessionActions } from '@session/state'
 import { ELEMENT } from '@session/test-ids'
 import {
   BRAND_GREEN,
   LAUNCH_MARK_HEIGHT,
+  LaunchTheme,
   ModalCover,
   Screen,
   SessionBrand,
@@ -25,14 +26,16 @@ const ID = ELEMENT.appLock
 
 /**
  * What the screen says about a prompt that failed: legacy iOS's messages. The no-passcode one names
- * iOS Settings, so Android says the authentication could not be reached instead.
+ * iOS Settings, so Android has its own.
  */
 function failureCopy(failure: AppLockFailure, unlockNames: AppLockPort['unlockNames']) {
   switch (failure) {
     case 'lockout':
       return tr('authenticateFailedTooManyAttempts')
     case 'notAvailable':
-      return tr(unlockNames === 'apple' ? 'lockAppEnablePasscode' : 'authenticateNotAccessed')
+      return unlockNames === 'apple'
+        ? tr('lockAppEnablePasscode')
+        : PENDING_COPY.appLockSetScreenLock
     case 'failed':
       return tr('authenticateFailed')
   }
@@ -40,34 +43,61 @@ function failureCopy(failure: AppLockFailure, unlockNames: AppLockPort['unlockNa
 
 interface AppLockViewProps {
   onUnlock: () => void
-  /** While the system prompt is up: the button waits for it. */
-  prompting: boolean
+  /**
+   * Whether Tap to Unlock is drawn: after a cancel or a failure. Before then the lock may yet open
+   * by itself, on a return inside the timeout, or the prompt is up over it.
+   */
+  offered: boolean
   failure: AppLockFailure | null
   unlockNames: AppLockPort['unlockNames']
 }
 
-/** The lock screen as drawn: legacy iOS's, the mark and Tap to Unlock. */
-export function AppLockView({ onUnlock, prompting, failure, unlockNames }: AppLockViewProps) {
+/**
+ * The lock screen as drawn: legacy iOS's, the mark and Tap to Unlock.
+ *
+ * Until it offers the button it is the launch screen, which iOS also shows in the app switcher:
+ * the mark, at the launch screen's size and place, in its colours. A return inside the timeout,
+ * locked as the app left and opened again as it comes back, then shows nothing change. The button
+ * goes below the mark rather than beside it in a column, so offering it does not move the mark.
+ */
+export function AppLockView({ onUnlock, offered, failure, unlockNames }: AppLockViewProps) {
   return (
-    <Screen padded testID={ID.screen}>
-      <YStack flex={1} alignItems="center" justifyContent="center" gap="$xl">
-        <SessionBrand size={LAUNCH_MARK_HEIGHT} color={BRAND_GREEN} />
-        <YStack gap="$sm" width="100%" maxWidth={348} alignItems="center">
-          <TextButton
-            label={['lockAppUnlock']}
-            variant="outlineAccent"
-            disabled={prompting}
-            testID={ID.unlock}
-            onPress={onUnlock}
-          />
-          {failure === null ? null : (
-            <Text tone="danger" size="$label" textAlign="center" testID={ID.failure}>
-              {failureCopy(failure, unlockNames)}
-            </Text>
-          )}
+    <LaunchTheme>
+      {/* No safe-area edges: the native launch screen centres the mark on the whole screen. */}
+      <Screen testID={ID.screen} edges={[]}>
+        <YStack flex={1} position="relative">
+          <YStack flex={1} alignItems="center" justifyContent="center">
+            <SessionBrand size={LAUNCH_MARK_HEIGHT} color={BRAND_GREEN} />
+          </YStack>
+          {offered ? (
+            <YStack
+              position="absolute"
+              top="50%"
+              left={0}
+              right={0}
+              marginTop={LAUNCH_MARK_HEIGHT / 2}
+              paddingTop="$xl"
+              paddingHorizontal="$lg"
+              alignItems="center"
+            >
+              <YStack gap="$sm" width="100%" maxWidth={348} alignItems="center">
+                <TextButton
+                  label={['lockAppUnlock']}
+                  variant="outlineAccent"
+                  testID={ID.unlock}
+                  onPress={onUnlock}
+                />
+                {failure === null ? null : (
+                  <Text tone="danger" size="$label" textAlign="center" testID={ID.failure}>
+                    {failureCopy(failure, unlockNames)}
+                  </Text>
+                )}
+              </YStack>
+            </YStack>
+          ) : null}
         </YStack>
-      </YStack>
-    </Screen>
+      </Screen>
+    </LaunchTheme>
   )
 }
 
@@ -85,13 +115,14 @@ export function AppLockView({ onUnlock, prompting, failure, unlockNames }: AppLo
 function AppLockWatch({ port }: { port: AppLockPort }) {
   const actions = useSessionActions()
   const locked = useAppLocked()
-  const [prompting, setPrompting] = useState(false)
   const [failure, setFailure] = useState<AppLockFailure | null>(null)
   const [focused, setFocused] = useState(() => requirePorts().window.isFocused())
   /** Counts returns from the background, each of which asks again even with focus unchanged. */
   const [returns, setReturns] = useState(0)
   /** A cancel since the app was last in the background: no prompt until the button is pressed. */
   const declined = useRef(false)
+  /** The same, drawn: the button shows once there is something to press it for. */
+  const [offered, setOffered] = useState(false)
   const promptingRef = useRef(false)
   /** No prompt from the background: it would be cancelled, or show over another app. */
   const inBackground = useRef(false)
@@ -103,10 +134,11 @@ function AppLockWatch({ port }: { port: AppLockPort }) {
         inBackground.current = background
         if (background) {
           declined.current = false
+          setOffered(false)
           setFailure(null)
-          actions.appLeftForeground(Date.now())
+          actions.appLeftForeground(port.clockMs())
         } else {
-          actions.appReturnedToForeground(Date.now())
+          actions.appReturnedToForeground(port.clockMs())
           setReturns((count) => count + 1)
         }
       }),
@@ -118,11 +150,10 @@ function AppLockWatch({ port }: { port: AppLockPort }) {
   const prompt = () => {
     if (promptingRef.current) return
     promptingRef.current = true
-    setPrompting(true)
     setFailure(null)
     void port
       .authenticate(tr('authenticateToOpen'))
-      .then(async (result) => {
+      .then((result) => {
         if (result.outcome === 'unlocked') {
           appLog.info('app lock', 'unlocked')
           actions.unlockApp()
@@ -130,15 +161,14 @@ function AppLockWatch({ port }: { port: AppLockPort }) {
         }
         if (result.outcome === 'cancelled') {
           declined.current = true
+          setOffered(true)
           return
         }
         appLog.warn('app lock', 'the prompt failed', { failure: result.failure })
-        // With no passcode left on the device there is nothing to ask for, and a lock nobody can
-        // open would shut its owner out for good: it turns itself off, as legacy Android's does.
-        if (result.failure === 'notAvailable' && !(await port.available())) {
-          await actions.setAppLockEnabled(false)
-          return
-        }
+        // With no passcode left on the device it stays locked and says so, as legacy iOS does,
+        // rather than turning itself off as legacy Android does: removing the passcode took the
+        // passcode, so neither is the safer, and this keeps the lock its owner chose. Setting a
+        // passcode again opens it: coming back from the device's settings asks again.
         setFailure(result.failure)
       })
       .catch((error: unknown) => {
@@ -149,7 +179,6 @@ function AppLockWatch({ port }: { port: AppLockPort }) {
       })
       .finally(() => {
         promptingRef.current = false
-        setPrompting(false)
       })
   }
 
@@ -162,9 +191,10 @@ function AppLockWatch({ port }: { port: AppLockPort }) {
       <AppLockView
         onUnlock={() => {
           declined.current = false
+          setOffered(false)
           prompt()
         }}
-        prompting={prompting}
+        offered={offered || failure !== null}
         failure={failure}
         unlockNames={port.unlockNames}
       />
