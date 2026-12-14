@@ -1,5 +1,6 @@
 #include <napi.h>
 #include <session_bridge/client_bridge.hpp>
+#include <session_bridge/database_rekey.hpp>
 #include <session_bridge/decode_plan.hpp>
 #include <session_bridge/log_sweep.hpp>
 #include <session_bridge/gen/napi.hpp>
@@ -592,6 +593,90 @@ Napi::Value CatalogueCode(const Napi::CallbackInfo& info) {
     return Napi::String::New(env, *code);
 }
 
+/// Reads `{ rawKey: Uint8Array }` (32 bytes) or `{ password: string }`.
+session_bridge::DatabaseKey database_key_of(Napi::Env env, const Napi::Value& value) {
+    if (value.IsObject()) {
+        Napi::Object key = value.As<Napi::Object>();
+        Napi::Value raw = key.Get("rawKey");
+        if (raw.IsTypedArray() && raw.As<Napi::TypedArray>().TypedArrayType() == napi_uint8_array &&
+            raw.As<Napi::Uint8Array>().ElementLength() == 32) {
+            std::array<std::byte, 32> bytes{};
+            std::memcpy(bytes.data(), raw.As<Napi::Uint8Array>().Data(), bytes.size());
+            return bytes;
+        }
+        Napi::Value password = key.Get("password");
+        if (password.IsString() && !password.As<Napi::String>().Utf8Value().empty())
+            return password.As<Napi::String>().Utf8Value();
+    }
+    throw Napi::TypeError::New(
+            env, "a database key is { rawKey: 32-byte Uint8Array } or { password }");
+}
+
+/// Off the JavaScript thread: a rekey hashes a password and rewrites every page of the database.
+class RekeyWorker : public Napi::AsyncWorker {
+  public:
+    RekeyWorker(
+            Napi::Env env,
+            std::filesystem::path db_path,
+            session_bridge::DatabaseKey from,
+            session_bridge::DatabaseKey to) :
+            Napi::AsyncWorker{env},
+            _deferred{Napi::Promise::Deferred::New(env)},
+            _db_path{std::move(db_path)},
+            _from{std::move(from)},
+            _to{std::move(to)} {}
+
+    ~RekeyWorker() override {
+        session_bridge::wipe(_from);
+        session_bridge::wipe(_to);
+    }
+
+    Napi::Promise promise() const { return _deferred.Promise(); }
+
+    void Execute() override {
+        try {
+            session_bridge::rekey_database(_db_path, _from, _to);
+        } catch (const session_bridge::WrongDatabaseKey& e) {
+            _wrong_key = true;
+            SetError(e.what());
+        } catch (const std::exception& e) {
+            SetError(e.what());
+        }
+    }
+
+    void OnOK() override { _deferred.Resolve(Env().Undefined()); }
+
+    void OnError(const Napi::Error& error) override {
+        // A code the caller can tell a mistyped password by, without matching the message.
+        if (_wrong_key)
+            error.Value().Set("code", "wrongKey");
+        _deferred.Reject(error.Value());
+    }
+
+  private:
+    Napi::Promise::Deferred _deferred;
+    std::filesystem::path _db_path;
+    session_bridge::DatabaseKey _from;
+    session_bridge::DatabaseKey _to;
+    bool _wrong_key = false;
+};
+
+/// `rekeyDatabase(dbPath, from, to) -> Promise<void>`: see `rekey_database`. Rejects with
+/// `code: 'wrongKey'` when `from` does not open the database.
+Napi::Value RekeyDatabase(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 3 || !info[0].IsString())
+        throw Napi::TypeError::New(env, "rekeyDatabase(dbPath, from, to)");
+    auto* worker = new RekeyWorker{
+            env,
+            session_bridge::utf8_path(info[0].As<Napi::String>().Utf8Value()),
+            database_key_of(env, info[1]),
+            database_key_of(env, info[2])};
+    auto promise = worker->promise();
+    worker->Queue();
+    return promise;
+}
+
 }  // namespace
 
 static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
@@ -605,6 +690,7 @@ static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
     exports.Set("sweepLog", Napi::Function::New<SweepLog>(env, "sweepLog"));
     exports.Set("formatLogPrefix", Napi::Function::New<FormatLogPrefix>(env, "formatLogPrefix"));
     exports.Set("escapeLogMessage", Napi::Function::New<EscapeLogMessage>(env, "escapeLogMessage"));
+    exports.Set("rekeyDatabase", Napi::Function::New<RekeyDatabase>(env, "rekeyDatabase"));
     return SessionBridge::Init(env, exports);
 }
 
