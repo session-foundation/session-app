@@ -155,27 +155,33 @@ function password(value: unknown): string {
 export function serveAppPassword(
   window: BrowserWindow,
   appUrl: string,
-  service: AppPasswordService,
+  current: () => AppPasswordService | null,
 ): void {
+  /** Null where the bridge could not be made, until a clear opens one. */
+  const service = (): AppPasswordService => {
+    const answering = current()
+    if (answering === null) throw new Error('there is no database to protect')
+    return answering
+  }
   const { ipc } = window.webContents
   ipc.handle('app-password:status', (event) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return null
-    return service.status()
+    return service().status()
   })
   ipc.handle('app-password:unlock', (event, value: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return false
-    return service.unlock(password(value))
+    return service().unlock(password(value))
   })
   ipc.handle('app-password:set', async (event, value: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) throw new Error('not from the app')
-    await service.set(password(value))
+    await service().set(password(value))
   })
   ipc.handle('app-password:change', (event, current: unknown, next: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return false
-    return service.change(password(current), password(next))
+    return service().change(password(current), password(next))
   })
   ipc.handle('app-password:remove', (event, current: unknown) => {
     if (!isFromAppFrame(event.senderFrame, appUrl)) return false
-    return service.remove(password(current))
+    return service().remove(password(current))
   })
 }

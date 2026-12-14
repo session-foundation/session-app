@@ -1,11 +1,11 @@
 import { DATABASE_LOCKED, type Frame, type Request, type Response } from '@session/client'
 
-import type { Bridge } from './bridge'
+import type { Bridge } from './bridgeType'
 
 const LOCKED = 'the database is locked until its password is typed'
 
 /** What a swap leaves in place: a bridge, or none while the database waits for its password. */
-export interface Swapped<T> {
+interface Swapped<T> {
   bridge: Bridge | null
   result: T
 }
@@ -70,9 +70,11 @@ export function lockableBridge(
     if (swapping !== null) held.push(request)
     else if (inner !== null) inner.send(request)
     else if (request.command.type === 'discardAccount') {
+      // Then the discard itself, to the bridge just opened, which answers it: nothing to remove
+      // on a new database, and on the fake, whose world outlives a clear, the account.
       swap(async () => ({ bridge: await clear(), result: undefined })).then(
         () => {
-          answer({ id: request.id, result: { type: 'empty' } })
+          send(request)
         },
         (error: unknown) => {
           answer({ id: request.id, error: error instanceof Error ? error.message : String(error) })

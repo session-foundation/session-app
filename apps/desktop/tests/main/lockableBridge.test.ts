@@ -106,9 +106,10 @@ describe('the lockable bridge', () => {
     await tick()
     await tick()
     expect(cleared).toBe(1)
+    // Answered by the bridge opened on the new database, which was sent the discard too.
     expect(responses.get(1)).toMatchObject({ response: { id: 1, result: { type: 'empty' } } })
     expect(bridge.isLocked()).toBe(false)
     bridge.send(request(2))
-    expect(fresh.sent.map((sent) => sent.id)).toEqual([2])
+    expect(fresh.sent.map((sent) => sent.id)).toEqual([1, 2])
   })
 })

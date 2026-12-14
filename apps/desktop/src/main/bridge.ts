@@ -12,18 +12,17 @@ import {
   parseRouterKind,
   thumbnailEdgePxFor,
 } from '@session/basic-types'
-import type { BridgeTransport, DecodePlanner, MediaSource } from '@session/client'
 import { tr } from '@session/localization'
 import type { NetworkSettings } from '@session/logging'
 
+import type { Bridge } from './bridgeType'
 import { resolveDatabaseOpening, type DatabaseKey, type DatabaseRekeyer } from './appPassword'
 import { databasePaths, replaceDatabase, resolveDatabaseKey } from './databaseKey'
 import { lockableBridge, type LockableBridge } from './lockableBridge'
 
 const { app, safeStorage, screen } = electron
 
-/** What main serves the renderer from: the frames, the media scheme and the decode plans. */
-export type Bridge = BridgeTransport & MediaSource & DecodePlanner
+export type { Bridge } from './bridgeType'
 
 /**
  * The repo-root `.env`, for a build run out of the checkout.
@@ -80,9 +79,9 @@ export function sessionDataDir(): string {
  * The startup-failure screen's clear, for a bridge that could not be made for want of its key:
  * see `replaceDatabase`. Then the bridge, on the new key.
  */
-export async function replaceDatabaseAndCreateBridge(): Promise<Bridge> {
+export async function replaceDatabaseAndOpenBridge(): Promise<OpenedBridge> {
   replaceDatabase(sessionDataDir(), safeStorage)
-  return createBridge()
+  return openBridge()
 }
 
 /** The bridge every window holds, and how to open another on the same database. */
@@ -96,18 +95,11 @@ export interface OpenedBridge {
 }
 
 /**
- * Opens the bridge the renderer talks to.
+ * Opens the bridge the renderer talks to, around none at all where the database waits for its app
+ * password: see `lockableBridge` and `appPassword.ts`.
  *
  * Everything above this file sees frames either way. Rejects with a `DatabaseKeyError` when the
- * key cannot be had, which `replaceDatabaseAndCreateBridge` is the way past.
- */
-export async function createBridge(): Promise<LockableBridge> {
-  return (await openBridge()).bridge
-}
-
-/**
- * The bridge, around none at all where the database waits for its app password: see
- * `lockableBridge` and `appPassword.ts`.
+ * key cannot be had, which `replaceDatabaseAndOpenBridge` is the way past.
  */
 export async function openBridge(): Promise<OpenedBridge> {
   loadDotEnv()
