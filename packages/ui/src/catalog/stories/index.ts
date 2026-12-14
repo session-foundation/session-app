@@ -14,6 +14,7 @@ import { messageFrameFocus, messageFrameHighlight } from './messageFrame'
 import { avatar, progressRing, radio } from './indicators'
 import { messageQuote, messageQuoteAuthors, messageQuoteFiles, messageQuotePictures } from './quote'
 import { scrollToLatest } from './scrollToLatest'
+import { secureAccountBanner } from './secureAccountBanner'
 import { messageQuoteReplies } from './replies'
 import { qrCode, qrViewer } from './qrCode'
 import { pathFlow } from './pathFlow'
@@ -30,6 +31,7 @@ export const STORIES: readonly AnyStory[] = [
   buttonOnAccent,
   buttonSizes,
   settingsRow,
+  secureAccountBanner,
   fileRow,
   fileRowOnAccent,
   fileRowReceived,

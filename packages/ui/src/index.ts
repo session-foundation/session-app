@@ -51,6 +51,13 @@ export { TopTabs } from './TopTabs'
 export { BAR_HEIGHT as TOP_TABS_HEIGHT } from './topTabsMetrics'
 export type { TopTab, TopTabsProps } from './TopTabs.types'
 export { SafeArea, type SafeAreaProps } from './SafeArea'
+export {
+  SecureAccountBanner,
+  type SecureAccountBannerProps,
+  type SecureAccountControl,
+  type SecureAccountStep,
+  type SecureAccountStepState,
+} from './SecureAccountBanner'
 export { useTokenColor } from './useTokenColor'
 export { useWindowSize } from './useWindowSize'
 export {

@@ -236,6 +236,19 @@ export const ELEMENT = {
     hideCancel: 'recovery-password-hide-cancel',
     loadError: 'recovery-password-load-error',
   },
+  /** The "Secure your account" banner at the top of the conversation list. */
+  secureAccount: {
+    banner: 'secure-account-banner',
+    next: 'secure-account-next',
+    previous: 'secure-account-previous',
+    close: 'secure-account-close',
+    /** A checklist row, by step: `recovery-password` or `app-password`. */
+    step: (step: string) => `secure-account-step-${step}` as const,
+    viewRecoveryPassword: 'secure-account-view-recovery-password',
+    setPassword: 'secure-account-set-password',
+    skipSetPassword: 'secure-account-skip-set-password',
+    skipSnooze: 'secure-account-skip-snooze',
+  },
   toast: {
     item: 'toast',
     close: 'toast-close',

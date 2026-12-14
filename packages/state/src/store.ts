@@ -2,6 +2,7 @@ import type {
   AttachmentRef,
   AutoDownload,
   ConfigSize,
+  Conversation,
   ConversationId,
   Message,
   MessagePage,
@@ -22,6 +23,13 @@ import {
   recordRefusal,
   withoutHistory,
 } from './applyEvent'
+import {
+  createSentFiveMessages,
+  readSecureAccountProgress,
+  SECURE_ACCOUNT_FLAG,
+  SECURE_ACCOUNT_PREFS,
+  snoozedAppPassword,
+} from './secureAccount'
 import { classifyStartupFailure, type StartupFailureKind } from './startupFailure'
 import {
   emptyState,
@@ -162,6 +170,13 @@ export interface SessionActions {
   getRecoveryPassword: () => Promise<RecoveryPassword>
   /** Hides the recovery password on this device for good. See `recoveryPasswordHidden`. */
   hideRecoveryPassword: () => Promise<void>
+  /** Records that the recovery password page was opened, which completes that step. */
+  markRecoveryPasswordViewed: () => Promise<void>
+  /**
+   * Puts the "Secure your account" prompt's app password step off: for 30 days the first time,
+   * for good the second. See `secureAccount`.
+   */
+  snoozeAppPasswordPrompt: () => Promise<void>
   /**
    * Switches a feature flag in Developer Settings, or with null puts it back to the environment's
    * value or the default. Stored with the account; see `flagToggles`.
@@ -434,12 +449,72 @@ function leavesGap(window: MessageWindow | undefined, page: MessagePage): boolea
   return oldest !== undefined && compareMessages(oldest, newest) > 0
 }
 
+/** How much stored history the 5-message count reads: the newest page of each conversation. */
+const STORED_COUNT_PAGE = 50
+/** And of how many conversations, most recent first. */
+const STORED_COUNT_CONVERSATIONS = 20
+
+/**
+ * Whether a send counts towards the "Secure your account" prompt's 5 messages: one written here,
+ * with words or an attachment, anywhere but a community. Resends go through `retry` and are not
+ * counted again.
+ */
+function countsTowardsPrompt(
+  conversations: readonly Conversation[],
+  id: ConversationId,
+  message: OutgoingMessage,
+): boolean {
+  if (message.body.trim().length === 0 && (message.attachments?.length ?? 0) === 0) return false
+  const conversation = conversations.find((candidate) => candidate.id === id)
+  return conversation?.kind !== 'community'
+}
+
 export function createSessionStore(
   client: SessionClient,
   options: SessionStoreOptions = {},
 ): SessionStore {
   const log = options.log ?? ((): void => undefined)
   const store = createStore<SessionState>(() => ({ ...emptyState }))
+
+  /**
+   * Outgoing messages already stored outside communities, up to `limit`. Reads the newest page of
+   * the most recent conversations rather than every message: there is no count to ask libsession
+   * for, and this only runs until the prompt has unlocked.
+   */
+  const countStoredOutgoing = async (limit: number): Promise<number> => {
+    // TODO: one counting query in libsession (outgoing, outside communities, stopping at `limit`)
+    // would see a sent message however far back it is; this misses one older than a page, or in a
+    // conversation past the first STORED_COUNT_CONVERSATIONS.
+    const candidates = store
+      .getState()
+      .conversations.filter((conversation) => conversation.kind !== 'community')
+      .slice(0, STORED_COUNT_CONVERSATIONS)
+    let count = 0
+    for (const conversation of candidates) {
+      const page = await client.getMessages(conversation.id, { limit: STORED_COUNT_PAGE })
+      count += page.messages.filter((message) => message.outgoing).length
+      if (count >= limit) break
+    }
+    return count
+  }
+
+  const sentFive = createSentFiveMessages({
+    readCounted: async () =>
+      Number(await client.getPref(SECURE_ACCOUNT_PREFS.sentMessagesCounted)) || 0,
+    writeCounted: (count) =>
+      client.setPref(SECURE_ACCOUNT_PREFS.sentMessagesCounted, String(count)),
+    countStored: countStoredOutgoing,
+    isUnlocked: () => store.getState().secureAccount.sentFiveMessages,
+    unlock: async () => {
+      await client.setPref(SECURE_ACCOUNT_PREFS.sentFiveMessages, SECURE_ACCOUNT_FLAG)
+      store.setState((state) => ({
+        secureAccount: { ...state.secureAccount, sentFiveMessages: true },
+      }))
+    },
+    warn: (message) => {
+      log('warn', 'session', message)
+    },
+  })
 
   /**
    * One list, read and stored the moment it is answered, which also puts it back in step.
@@ -917,6 +992,7 @@ export function createSessionStore(
         sound,
         shown,
         audio,
+        secureAccount,
       ] = await Promise.all([
         client.getPref(THEME_PREF),
         client.getPref(ACCENT_PREF),
@@ -928,6 +1004,7 @@ export function createSessionStore(
         client.getPref(NOTIFICATION_SWITCH_PREFS.soundWhenOpen),
         client.getPref(NOTIFICATION_SWITCH_PREFS.notificationsShown),
         client.getPref(NOTIFICATION_SWITCH_PREFS.audioNotifications),
+        readSecureAccountProgress((key) => client.getPref(key)),
         readList('conversations'),
         readList('requests'),
         askNetworkStatus(),
@@ -947,8 +1024,12 @@ export function createSessionStore(
         soundWhenOpen: parseSwitch(sound),
         notificationsShown: parseSwitch(shown),
         audioNotifications: parseSwitch(audio),
+        secureAccount,
         hydrated: true,
       })
+      // After the lists, which the stored count reads. Not awaited: nothing on screen waits on it.
+      sentFive.reset()
+      void sentFive.refresh()
     },
 
     setFlagToggle(name, value): Promise<void> {
@@ -1008,6 +1089,29 @@ export function createSessionStore(
         throw new Error('The recovery password was not hidden')
       }
       store.setState({ recoveryPasswordHidden: true })
+    },
+
+    async markRecoveryPasswordViewed(): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      if (store.getState().secureAccount.recoveryPasswordViewed) return
+      await client.setPref(SECURE_ACCOUNT_PREFS.recoveryPasswordViewed, SECURE_ACCOUNT_FLAG)
+      store.setState((state) => ({
+        secureAccount: { ...state.secureAccount, recoveryPasswordViewed: true },
+      }))
+    },
+
+    async snoozeAppPasswordPrompt(): Promise<void> {
+      if (store.getState().account?.haveAccount !== true) return
+      const next = snoozedAppPassword(store.getState().secureAccount, Date.now())
+      await client.setPref(
+        SECURE_ACCOUNT_PREFS.appPasswordSnoozeCount,
+        String(next.appPasswordSnoozeCount),
+      )
+      await client.setPref(
+        SECURE_ACCOUNT_PREFS.appPasswordSnoozedUntilMs,
+        String(next.appPasswordSnoozedUntilMs),
+      )
+      store.setState((state) => ({ secureAccount: { ...state.secureAccount, ...next } }))
     },
 
     async loadHistory(id, openAt): Promise<void> {
@@ -1163,6 +1267,10 @@ export function createSessionStore(
       // it as message-added, so inventing one here would only produce a duplicate to
       // reconcile.
       await client.sendMessage(id, message)
+      if (countsTowardsPrompt(store.getState().conversations, id, message))
+        sentFive.refresh({ justSent: true }).catch((error: unknown) => {
+          log('warn', 'session', `could not count a sent message: ${String(error)}`)
+        })
       if (store.getState().histories[id]?.ready !== true) return
       patchWindow(id, { jumps: [] })
       // The message is stored: a read that fails after it must not be reported as a refusal,
@@ -1233,6 +1341,10 @@ export function createSessionStore(
     async restoreAccount(from): Promise<void> {
       await onboardingStep('restoreAccount', async () => {
         await client.restoreAccount(from)
+        // Entering the recovery password is as good as viewing it, and a restored account has its
+        // history to protect already: the prompt does not wait for it to send anything.
+        await client.setPref(SECURE_ACCOUNT_PREFS.accountRestored, SECURE_ACCOUNT_FLAG)
+        await client.setPref(SECURE_ACCOUNT_PREFS.recoveryPasswordViewed, SECURE_ACCOUNT_FLAG)
         await actions.hydrate()
       })
     },

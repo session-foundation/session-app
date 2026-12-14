@@ -27,6 +27,7 @@ import {
   selectMessageTransfers,
   selectUnreadRequestCount,
 } from './selectors'
+import type { SecureAccountProgress } from './secureAccount'
 import type { StartupFailureKind } from './startupFailure'
 import type { SessionActions, SessionStore } from './store'
 import type {
@@ -91,6 +92,12 @@ export function useAppearance(): StoredAppearance | null {
 export function useRecoveryPasswordHidden(): boolean {
   const store = useSessionStore()
   return useStore(store, (state) => state.recoveryPasswordHidden)
+}
+
+/** What this device has stored towards the "Secure your account" prompt. */
+export function useSecureAccountProgress(): SecureAccountProgress {
+  const store = useSessionStore()
+  return useStore(store, (state) => state.secureAccount)
 }
 
 /** The device's notification settings, as the Notifications page shows them. */

@@ -899,3 +899,86 @@ describe('the Client closed for the background (iOS)', () => {
     expect(store.getState().histories[bob]?.messages.map((m) => m.id)).toEqual([stored.id])
   })
 })
+
+describe('the "Secure your account" prompt', () => {
+  async function alice() {
+    const { world, clients } = friends(['Alice', 'Bob'])
+    const client = clients['Alice']
+    if (!client) throw new Error('fixture did not produce a client')
+    const store = createSessionStore(client)
+    await store.actions.hydrate()
+    return { world, client, store, bob: world.account('Bob').sessionId }
+  }
+
+  it('unlocks on the 5th message sent, and stays unlocked on the next start', async () => {
+    const { client, store, bob } = await alice()
+    for (let i = 1; i <= 4; i++) await store.actions.send(bob, { body: `Message ${String(i)}` })
+    // The count is written after the send resolves; let it land before asserting it did nothing.
+    await vi.waitFor(async () => {
+      expect(await client.getPref('secureAccount.sentMessagesCounted')).toBe('4')
+    })
+    expect(store.getState().secureAccount.sentFiveMessages).toBe(false)
+
+    await store.actions.send(bob, { body: 'Message 5' })
+    await vi.waitFor(() => {
+      expect(store.getState().secureAccount.sentFiveMessages).toBe(true)
+    })
+
+    const next = createSessionStore(client)
+    await next.actions.hydrate()
+    expect(next.getState().secureAccount.sentFiveMessages).toBe(true)
+  })
+
+  it('does not count a message with nothing in it', async () => {
+    const { client, store, bob } = await alice()
+    await store.actions.send(bob, { body: '   ' }).catch(() => undefined)
+    await store.actions.send(bob, { body: 'Hello' })
+    await vi.waitFor(async () => {
+      expect(await client.getPref('secureAccount.sentMessagesCounted')).toBe('1')
+    })
+  })
+
+  it('records the recovery password as viewed', async () => {
+    const { client, store } = await alice()
+    expect(store.getState().secureAccount.recoveryPasswordViewed).toBe(false)
+    await store.actions.markRecoveryPasswordViewed()
+    expect(store.getState().secureAccount.recoveryPasswordViewed).toBe(true)
+
+    const next = createSessionStore(client)
+    await next.actions.hydrate()
+    expect(next.getState().secureAccount.recoveryPasswordViewed).toBe(true)
+  })
+
+  it('puts the app password step off for 30 days, then for good', async () => {
+    const { store } = await alice()
+    const before = Date.now()
+    await store.actions.snoozeAppPasswordPrompt()
+    const once = store.getState().secureAccount
+    expect(once.appPasswordSnoozeCount).toBe(1)
+    expect(once.appPasswordSnoozedUntilMs).toBeGreaterThanOrEqual(before + 30 * 24 * 3600 * 1000)
+
+    await store.actions.snoozeAppPasswordPrompt()
+    expect(store.getState().secureAccount.appPasswordSnoozeCount).toBe(2)
+  })
+
+  it('treats a restored account as having its recovery password, with nothing to wait for', async () => {
+    const { world, store } = await alice()
+    world.account('Alice').haveAccount = false
+    await store.actions.hydrate()
+    expect(store.getState().secureAccount.accountRestored).toBe(false)
+
+    await store.actions.restoreAccount({ hexSeed: '00'.repeat(32) })
+    expect(store.getState().secureAccount).toMatchObject({
+      accountRestored: true,
+      recoveryPasswordViewed: true,
+    })
+  })
+
+  it('goes with the account', async () => {
+    const { world, store } = await alice()
+    await store.actions.markRecoveryPasswordViewed()
+    world.account('Alice').haveAccount = false
+    await store.actions.hydrate()
+    expect(store.getState().secureAccount.recoveryPasswordViewed).toBe(false)
+  })
+})
