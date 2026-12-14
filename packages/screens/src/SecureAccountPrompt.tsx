@@ -1,3 +1,4 @@
+import type { DatabaseKeyStorage } from '@session/basic-types'
 import { tr } from '@session/localization'
 import {
   isAppPasswordPending,
@@ -11,41 +12,56 @@ import {
   type SecureAccountPage,
 } from '@session/state'
 import { ELEMENT } from '@session/test-ids'
-import { SecureAccountBanner, useModals, type SecureAccountStepState } from '@session/ui'
+import {
+  SecureAccountBanner,
+  useModals,
+  type Modals,
+  type SecureAccountStepState,
+} from '@session/ui'
 import { useState } from 'react'
 
+import { useAppPasswordStatus } from './appPassword/appPasswordStatus'
+import { PasswordPage } from './appPassword/PasswordPage'
 import { openRecoveryPassword } from './settings/RecoveryPasswordPage'
 
 const ID = ELEMENT.secureAccount
-
-/**
- * How the database key is kept while no app password is set, which decides what the app password
- * page says it adds:
- * - `unsealed`: in a file anything that reads this computer's files can read;
- * - `keychain`: sealed by a keychain that asks the user before another app reads it (macOS);
- * - `filesOnly`: sealed by a keychain any program running as the user can read (Windows' DPAPI,
- *   Linux's secret service), which only stops a copy of the files.
- */
-type KeyStorage = 'unsealed' | 'keychain' | 'filesOnly'
 
 /** An app password, on a platform that offers one. */
 interface AppPasswordOffer {
   set: boolean
   /** Read again after a password is removed, which seals a new key. */
-  keyStorage: KeyStorage
+  keyStorage: DatabaseKeyStorage
   /** Opens the set-password page; back and finishing there return to the inbox. */
   openSetPassword: () => void
 }
 
 /**
- * The app password this platform offers, or null. Null everywhere for now, which makes the prompt
- * the recovery password step on its own on every platform, as on legacy iOS and Android.
+ * The app password this platform offers, or null: desktop's, and none on the phones, where a push
+ * extension opens the database with nobody there to type a password. Null too until main has said
+ * whether one is set.
  */
-function useAppPasswordOffer(): AppPasswordOffer | null {
-  // TODO: there is no app password yet -- no set-password page, no lock screen, and no way for the
-  // bridge to re-key the database. Return the platform's offer here once there is; mobile stays
-  // null, since a push extension opens the database with nobody there to type a password.
-  return null
+function useAppPasswordOffer(modals: Modals): AppPasswordOffer | null {
+  const status = useAppPasswordStatus()
+  if (status === null) return null
+  return {
+    ...status,
+    openSetPassword: () => {
+      // A modal of its own rather than a page of Settings, so finishing returns to the inbox.
+      const id = modals.present({
+        initial: {
+          title: tr('passwordSet'),
+          render: () => (
+            <PasswordPage
+              action="set"
+              onDone={() => {
+                modals.dismiss(id)
+              }}
+            />
+          ),
+        },
+      })
+    },
+  }
 }
 
 const PASSWORD_DESCRIPTION = {
@@ -70,9 +86,9 @@ function recoveryStepState(done: boolean, onRecoveryPage: boolean): SecureAccoun
 export function SecureAccountPrompt() {
   const progress = useSecureAccountProgress()
   const recoveryPasswordHidden = useRecoveryPasswordHidden()
-  const offer = useAppPasswordOffer()
   const actions = useSessionActions()
   const modals = useModals()
+  const offer = useAppPasswordOffer(modals)
   const [chosenPage, setChosenPage] = useState<SecureAccountPage | null>(null)
   const [confirmingSkip, setConfirmingSkip] = useState(false)
 

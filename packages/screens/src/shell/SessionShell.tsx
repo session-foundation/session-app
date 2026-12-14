@@ -1,9 +1,16 @@
 import { requirePorts } from '@session/app'
-import { useAccount, useHydrated, useStartupError, useStartupFailureKind } from '@session/state'
+import {
+  useAccount,
+  useDatabaseLocked,
+  useHydrated,
+  useStartupError,
+  useStartupFailureKind,
+} from '@session/state'
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { ConversationListScreen } from '../ConversationListScreen'
 import { OnboardingFlow } from '../onboarding/OnboardingFlow'
+import { UnlockScreen } from '../appPassword/UnlockScreen'
 import { StartingScreen } from '../StartingScreen'
 import { StartupFailedScreen } from '../StartupFailedScreen'
 import { KeyboardShortcutsCommand } from '../settings/KeyboardShortcutsCommand'
@@ -24,6 +31,7 @@ function ShellContent({ detail, hasDetail, openConversationId }: SessionShellPro
   const hydrated = useHydrated()
   const startupError = useStartupError()
   const startupFailureKind = useStartupFailureKind()
+  const databaseLocked = useDatabaseLocked()
   const account = useAccount()
   const [onboarding, setOnboarding] = useState(false)
   const routed = useMemo(() => ({ id: openConversationId }), [openConversationId])
@@ -34,6 +42,9 @@ function ShellContent({ detail, hasDetail, openConversationId }: SessionShellPro
   // says so. The other order leaves the launch screen up over a failure that is already known.
   if (startupError !== null)
     return <StartupFailedScreen error={startupError} kind={startupFailureKind ?? 'transient'} />
+  // Before the launch screen for the same reason: a start waiting for the app password is not
+  // hydrated either, and would otherwise wait behind it for ever.
+  if (databaseLocked) return <UnlockScreen />
   if (!hydrated) return <StartingScreen />
 
   // Onboarding takes the whole window rather than a pane: there is no list to sit beside it,
