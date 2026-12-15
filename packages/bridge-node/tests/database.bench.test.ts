@@ -81,6 +81,9 @@ describeAddon('the database, with something in it', () => {
 
   it('the conversation list, as the message table fills up', async () => {
     const rows: string[][] = []
+    // The fastest sample of each 500-conversation row that has messages in it, keyed by message
+    // count, for the guard below.
+    const fastestAt500 = new Map<number, number>()
 
     // Two questions in one table, so the sizes have to serve both: the standard sweep at a fixed
     // message depth, plus three rows at 500 conversations that vary only the message volume.
@@ -110,6 +113,7 @@ describeAddon('the database, with something in it', () => {
       const totalMessages = convos * perConvo
 
       const list = await timeAsync(() => client.getConversations())
+      if (convos === 500 && totalMessages > 0) fastestAt500.set(totalMessages, list[0] as number)
 
       rows.push([
         `${String(convos)} x ${String(perConvo)}`,
@@ -117,6 +121,7 @@ describeAddon('the database, with something in it', () => {
         ms(openMs),
         totalMessages === 0 ? '-' : ms(sendMs),
         totalMessages === 0 ? '-' : (sendMs / totalMessages).toFixed(2),
+        ms(list[0] as number),
         ms(mid(list)),
         ms(p95(list)),
       ])
@@ -124,29 +129,7 @@ describeAddon('the database, with something in it', () => {
       client.close()
     }
 
-    // A regression guard, not decoration. The conversation list's snippet is a correlated
-    // subquery per row, and it stays cheap only because messages_history covers its ORDER BY
-    // exactly. Anything that breaks that - a column added to the ORDER BY, an index renamed, a
-    // WHERE the index no longer serves - turns it into a scan per row, and the symptom is a
-    // conversation list that got slow for reasons nothing points at.
-    //
-    // The bound is 3x rather than "flat" because it is not flat: at five hundred conversations,
-    // going from ten thousand messages to a hundred thousand costs 0.82 ms to 1.85 ms. Sublinear,
-    // and small in absolute terms, but real - an earlier version of this measured only forty
-    // thousand messages and concluded there was no effect at all.
-    // Rows with messages in them: `500 x 0` is excluded deliberately, because its snippet
-    // subquery finds nothing and returns immediately, which makes it the fastest row every time.
-    // Measuring against it asks "what do messages cost at all", not "what does adding more of
-    // them cost" - and the answer to the first is large enough to cross any bound worth setting.
-    const flat = rows.filter((r) => r[0]?.startsWith('500 x') && Number(r[1]) > 0)
-    const listMs = flat.map((r) => Number(r[5]))
-    const worst = Math.max(...listMs)
-    const best = Math.min(...listMs)
-    expect(
-      worst / best,
-      'listing 200 conversations must not get materially more expensive as messages pile up',
-    ).toBeLessThan(3)
-
+    // Printed before the guard, so a failure carries the numbers it failed on.
     report(
       '\n\n== THE CONVERSATION LIST vs MESSAGE VOLUME ==  milliseconds\n\n' +
         table(rows, [
@@ -155,6 +138,7 @@ describeAddon('the database, with something in it', () => {
           'openDm all',
           'send all',
           'per send',
+          'fastest',
           'getConvos',
           'p95',
         ]) +
@@ -164,6 +148,28 @@ describeAddon('the database, with something in it', () => {
         '  per conversation - that difference is the per-row seek and fetch, and it is paid\n' +
         '  whether a conversation has one message or a thousand.\n',
     )
+
+    // A regression guard, not decoration. The conversation list's snippet is a correlated
+    // subquery per row, and it stays cheap only because messages_history covers its ORDER BY
+    // exactly. Anything that breaks that - a column added to the ORDER BY, an index renamed, a
+    // WHERE the index no longer serves - turns it into a scan per row, and the symptom is a
+    // conversation list that got slow for reasons nothing points at.
+    //
+    // The bound is 3x rather than "flat" because it is not flat: at five hundred conversations,
+    // going from ten thousand messages to a hundred thousand costs about twice as much. Sublinear,
+    // and small in absolute terms, but real. A scan per row would cost about ten times as much.
+    //
+    // `500 x 0` is excluded: its snippet subquery finds nothing and returns at once, so it
+    // measures what messages cost at all, not what adding more of them costs.
+    //
+    // The fastest sample, not the median: these reads take a few milliseconds on a shared CI
+    // runner, where a busy spell adds time to a sample but never takes any away. The median of
+    // one row can land in such a spell, and push a ratio that is normally about 2 past 3.
+    const fastest = [...fastestAt500.values()]
+    expect(
+      Math.max(...fastest) / Math.min(...fastest),
+      'listing 500 conversations must not get materially more expensive as messages pile up',
+    ).toBeLessThan(3)
   }, 900_000)
 
   it('paging a long transcript', async () => {
